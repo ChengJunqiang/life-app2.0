@@ -35,14 +35,14 @@ npm ci
 开发环境或后续 HTTPS 地址可以通过构建变量覆盖。需要覆盖时再创建 `.env.local`，例如连接本机 API：
 
 ```dotenv
-VITE_API_BASE_URL=http://127.0.0.1:3002
+VITE_API_BASE_URL=http://127.0.0.1:3081
 ```
 
 配置的是 API 服务的基础地址，**不要追加 `/life`**，客户端会自行追加各业务路径。如果 HTTPS 反向代理统一使用路径前缀，可填写 `https://example.com/api`，使后端业务路径成为 `/api/life/...`。不要填写 MySQL 连接地址、数据库账号或密码。Vite 环境变量会进入前端资源，不能存放秘密。
 
 修改环境文件后需要重启开发服务；已打包 App 的环境地址需要重新打包后才会更新。除当前明确配置的阿里云 HTTP 来源外，发布构建仅接受 HTTPS 服务地址。
 
-开发构建还允许 `localhost`、`127.0.0.1`、`::1` 和 Android 模拟器宿主 `10.0.2.2` 的 HTTP API。iOS 模拟器可用 `http://127.0.0.1:3002`；真机的 `localhost` 指手机本身，开发覆盖应使用可访问的 HTTPS 地址。原生 ATS、Android 明文流量和 WebView 策略独立生效；客户端策略不会允许任意 HTTP 或关闭证书验证。
+开发构建还允许 `localhost`、`127.0.0.1`、`::1` 和 Android 模拟器宿主 `10.0.2.2` 的 HTTP API。iOS 模拟器可用 `http://127.0.0.1:3081`；真机的 `localhost` 指手机本身，开发覆盖应使用可访问的 HTTPS 地址。原生 ATS、Android 明文流量和 WebView 策略独立生效；客户端策略不会允许任意 HTTP 或关闭证书验证。
 
 ## Web 开发与非构建检查
 
