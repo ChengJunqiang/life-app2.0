@@ -41,7 +41,10 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .page-heading h1, .page-heading h2 { margin: 0; font-size: 28px; font-weight: 650; letter-spacing: -.04em; }
 .eyebrow { margin: 0 0 8px; color: #8a947d; font-size: 10px; letter-spacing: .13em; }
 .field { min-width: 0; display: flex; flex-direction: column; gap: 8px; color: #6c7964; font-size: 13px; }
-.field > input, .field > select, .field > textarea { min-width: 0; width: 100%; min-height: 46px; border: 1px solid #dde3d5; border-radius: 11px; padding: 11px 12px; background: #fffefa; color: #33472e; font-size: 16px; }
+.field > input, .field > select, .field > textarea { min-width: 0; width: 100%; max-width: 100%; min-height: 46px; border: 1px solid #dde3d5; border-radius: 11px; padding: 11px 12px; background: #fffefa; color: #33472e; font-size: 16px; }
+/* Keep the iOS month control's native chrome within the field's border box. */
+.field > input[type="month"] { display: block; box-sizing: border-box; -webkit-appearance: none; appearance: none; }
+.field > input[type="month"]::-webkit-date-and-time-value { min-width: 0; text-align: left; }
 .field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid #9dac87; outline-offset: 1px; }
 .field input::placeholder, .field textarea::placeholder { color: #a0aa96; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 1px solid transparent; border-radius: 12px; padding: 11px 18px; font-size: 14px; font-weight: 600; line-height: 1.4; }

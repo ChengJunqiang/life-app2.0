@@ -338,6 +338,7 @@ onBeforeUnmount(() => { alive = false; listRequest += 1; dictionaryRequest += 1;
 .filter-top { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); margin-bottom: 13px; }
 .filter-bottom { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .filter-submit { min-height: 46px; padding-inline: 18px; }
+@media (max-width: 480px) { .filter-top { grid-template-columns: minmax(0, 1fr); } }
 .dictionary-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .dictionary-error span { flex: 1 1 200px; }
 .result-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 25px 0 15px; }
