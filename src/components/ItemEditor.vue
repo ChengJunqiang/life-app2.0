@@ -152,14 +152,14 @@ defineExpose({ saving, uncertain, submittedItem });
 .kind-options.income-hidden { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kind-option { position: relative; display: flex; align-items: center; justify-content: center; min-height: 46px; border: 1px solid #dde3d8; border-radius: 12px; color: #58645b; font-size: 14px; cursor: pointer; }
 .kind-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.kind-option:focus-within { outline: 2px solid #526d4e; outline-offset: 2px; }
-.kind-option.selected { background: #e7eddd; border-color: #a9bc99; color: #344f2b; font-weight: 700; }
+.kind-option:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kind-option.selected { background: var(--accent-soft, #e7eddd); border-color: var(--accent-border, #a9bc99); color: var(--secondary-text, #344f2b); font-weight: 700; }
 .amount-field { display: block; margin-bottom: 24px; }
 .amount-field > span { display: block; font-size: 13px; color: #627065; margin-bottom: 9px; }
 .amount-input { display: flex; align-items: baseline; gap: 8px; border-bottom: 2px solid #b5c0a8; padding: 5px 0 12px; }
 .amount-input > span { font-size: 24px; color: #60714f; }
 .amount-input input { min-width: 0; width: 100%; min-height: 48px; border: 0; box-shadow: none; background: transparent; padding: 0; border-radius: 0; font-size: 38px; font-weight: 650; font-variant-numeric: tabular-nums; color: #263c2c; outline-offset: 5px; }
-.amount-input:focus-within { border-color: #526d4e; }
+.amount-input:focus-within { border-color: var(--accent); }
 .editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .full-width { grid-column: 1 / -1; }
 .editor-grid textarea { resize: vertical; min-height: 84px; }

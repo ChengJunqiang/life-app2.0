@@ -43,7 +43,7 @@ function updateHideIncome(event: Event) {
 .switch-control input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch-track { display: block; width: 48px; height: 28px; border-radius: 18px; background: #c9d0c2; transition: background-color .15s; }
 .switch-track::after { content: ''; position: absolute; left: 3px; top: 5px; width: 22px; height: 22px; border-radius: 50%; background: #fffefa; transition: transform .15s; }
-.switch-control input:checked + .switch-track { background: #526d4e; }
+.switch-control input:checked + .switch-track { background: var(--accent); }
 .switch-control input:checked + .switch-track::after { transform: translateX(20px); }
-.switch-control input:focus-visible + .switch-track { outline: 3px solid #789265; outline-offset: 3px; }
+.switch-control input:focus-visible + .switch-track { outline: 3px solid var(--focus, #789265); outline-offset: 3px; }
 </style>

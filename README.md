@@ -56,6 +56,20 @@ Web 开发地址默认为 `http://localhost:5174`。也可以从上一级目录�
 
 自动化测试使用模拟 API，不连接阿里云、不读写真实数据库。类型检查及模拟测试通过，不等于云端部署或手机运行验证。
 
+## PROD 皮肤与 API
+
+普通运行和打包默认使用测试配色。正式环境使用「松绿工作台」配色。在 `.env.prod.local` 中配置实际的 `VITE_PROD_API_BASE_URL`，然后在 App 目录运行对应命令。
+
+```bash
+LIFE_APP_ENV=prod npm run web           # 浏览器运行
+LIFE_APP_ENV=prod npm run dev:ios       # iOS 热重载
+LIFE_APP_ENV=prod npm run dev:android   # Android 热重载
+LIFE_APP_ENV=prod npm run build         # 构建 Web 资源
+LIFE_APP_ENV=prod npm run cap:sync      # 构建并同步到 iOS / Android
+```
+
+也可以给 Vite 传 `--mode prod`，例如 `npm run web -- --mode prod`。切换环境时，请重启当前热重载服务。`npm run preview` 使用 `dist/` 中已构建好的环境和皮肤。
+
 ## 双平台原生工程
 
 `capacitor.config.ts` 固定应用 ID 为 `com.life.mobile`，使用本地打包资源 `dist/`；发布配置不依赖电脑开发服务器。iOS 和 Android 工程源码都应纳入 Git，Pods、Gradle 输出、复制的 Web 资源、个人签名和本机 SDK 路径由 `.gitignore` 排除。

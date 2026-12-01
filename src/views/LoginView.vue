@@ -53,26 +53,26 @@ onBeforeUnmount(controller.dispose);
 <style scoped>
 .login-page { display: grid; gap: 36px; }
 .login-intro { position: relative; padding: 20px 6px 6px; overflow: hidden; }
-.eyebrow { color: #6c7a68; font-size: 12px; letter-spacing: .12em; }
+.eyebrow { color: var(--label-text, #6c7a68); font-size: 12px; letter-spacing: .12em; }
 .login-intro h1 { margin: 18px 0; font-size: clamp(44px, 9vw, 70px); line-height: 1.15; font-weight: 650; letter-spacing: -.05em; }
-.login-intro h1 span { color: #8c9c67; }
-.login-intro > p:last-of-type { color: #73806f; font-size: 14px; }
+.login-intro h1 span { color: var(--secondary-text, #8c9c67); }
+.login-intro > p:last-of-type { color: var(--label-text, #73806f); font-size: 14px; }
 .intro-decoration { display: flex; gap: 10px; margin-top: 27px; }
-.intro-decoration span { padding: 8px 18px; border: 1px solid #d9dfcd; border-radius: 40px; color: #728263; background: #edf0e6; font-size: 12px; }
+.intro-decoration span { padding: 8px 18px; border: 1px solid var(--accent-border, #d9dfcd); border-radius: 40px; color: var(--secondary-text, #728263); background: var(--accent-soft, #edf0e6); font-size: 12px; }
 .intro-decoration span:nth-child(2) { transform: rotate(-7deg); }
 .login-form { display: grid; gap: 20px; padding: 28px 24px; }
 .login-heading h2 { margin: 0 0 8px; font-size: 23px; }
-.login-heading p { color: #7b8476; margin: 0; font-size: 13px; }
+.login-heading p { color: var(--label-text, #7b8476); margin: 0; font-size: 13px; }
 .captcha-section { display: grid; gap: 12px; min-width: 0; }
 .captcha-notice { margin: 0; color: #73806f; font-size: 12px; line-height: 1.6; }
 .captcha-image-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .captcha-image { display: block; width: 180px; max-width: 100%; height: 64px; object-fit: contain; border: 1px solid #d9dfcd; border-radius: 8px; }
 .captcha-placeholder { min-height: 44px; display: flex; align-items: center; margin: 0; color: #73806f; font-size: 13px; }
-.captcha-refresh { min-height: 44px; padding: 8px 0; border: 0; background: transparent; color: #536b45; text-decoration: underline; cursor: pointer; }
+.captcha-refresh { min-height: 44px; padding: 8px 0; border: 0; background: transparent; color: var(--secondary-text, #536b45); text-decoration: underline; cursor: pointer; }
 .captcha-refresh:disabled { opacity: .5; cursor: default; }
 .login-submit { display: flex; justify-content: space-between; width: 100%; min-height: 52px; }
 .login-submit span { font-size: 20px; }
-.login-footnote { margin: 0; text-align: center; font-size: 12px; color: #7c8775; }
+.login-footnote { margin: 0; text-align: center; font-size: 12px; color: var(--label-text, #7c8775); }
 @media (min-width: 700px) { .login-page { grid-template-columns: 1fr 1fr; align-items: center; gap: 70px; } .login-intro { padding-bottom: 40px; } }
 @media (max-width: 360px) { .login-form { padding: 24px 18px; } }
 </style>

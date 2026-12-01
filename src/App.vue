@@ -58,7 +58,9 @@ import type { AppSession } from './types';
 // Session and business data stay in memory. Cold starts require a fresh login.
 const session = shallowRef<AppSession | null>(null);
 const api = shallowRef<LifeApi | null>(null);
-const serverUrl = ref(resolveServerConfig(import.meta.env.VITE_API_BASE_URL, import.meta.env.DEV).serverUrl);
+const isProd = import.meta.env.MODE === 'prod';
+const configuredApi = isProd ? import.meta.env.VITE_PROD_API_BASE_URL : import.meta.env.VITE_API_BASE_URL;
+const serverUrl = ref(resolveServerConfig(configuredApi, import.meta.env.DEV).serverUrl);
 const sessionGeneration = ref(0);
 const loginNotice = ref('');
 const activeTab = ref<'items' | 'statistics' | 'settings'>('items');

@@ -6,6 +6,7 @@ const { spawn, spawnSync } = require('child_process');
 const platform = process.argv[2] || 'ios';
 const port = process.env.LIFE_APP_PORT || '5174';
 const host = process.env.LIFE_APP_HOST || (platform === 'android' ? '10.0.2.2' : '127.0.0.1');
+const expectedMode = process.env.LIFE_APP_ENV === 'prod' ? 'prod' : 'development';
 const appRoot = path.resolve(__dirname, '..');
 const capBin = path.join(appRoot, 'node_modules/@capacitor/cli/bin/capacitor');
 const viteBin = path.join(appRoot, 'node_modules/vite/bin/vite.js');
@@ -15,30 +16,34 @@ if (!['ios', 'android'].includes(platform)) {
   process.exit(1);
 }
 
-function isServerReady() {
+function readServerMode() {
   return new Promise((resolve) => {
     const request = http.get(`http://127.0.0.1:${port}`, (response) => {
-      response.resume();
-      resolve(true);
+      let html = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { html += chunk; });
+      response.on('error', () => resolve(undefined));
+      response.on('end', () => {
+        const mode = response.statusCode === 200 && html.match(/<html\b[^>]*\bdata-life-mode="([^"]+)"/i)?.[1];
+        resolve(mode || 'unknown');
+      });
     });
 
-    request.on('error', () => resolve(false));
+    request.on('error', () => resolve(undefined));
     request.setTimeout(700, () => {
       request.destroy();
-      resolve(false);
+      resolve(undefined);
     });
   });
 }
 
-async function waitForServer(timeoutMs) {
+async function waitForServer(viteProcess, timeoutMs) {
   const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await isServerReady()) {
-      return true;
-    }
+  while (Date.now() - startedAt < timeoutMs && viteProcess.exitCode === null && viteProcess.signalCode === null) {
+    const mode = await readServerMode();
+    if (mode) return mode;
     await new Promise((resolve) => setTimeout(resolve, 350));
   }
-  return false;
 }
 
 function runCommand(args, options = {}) {
@@ -92,21 +97,28 @@ function removeLiveReloadUrl() {
 
 async function main() {
   let viteProcess = null;
+  let serverMode = await readServerMode();
 
-  if (!(await isServerReady())) {
+  if (!serverMode) {
     viteProcess = spawn(process.execPath, [viteBin, '--host', '0.0.0.0', '--port', port], {
       cwd: appRoot,
       env: process.env,
       stdio: 'inherit',
     });
 
-    if (!(await waitForServer(20000))) {
+    serverMode = await waitForServer(viteProcess, 20000);
+    if (!serverMode) {
       console.error(`Vite dev server did not start on port ${port}.`);
       if (viteProcess) {
         viteProcess.kill();
       }
       process.exit(1);
     }
+  }
+
+  if (serverMode !== expectedMode) {
+    viteProcess?.kill();
+    throw new Error(`Expected Life App mode "${expectedMode}" on port ${port}, but found "${serverMode}". Stop the existing server or set LIFE_APP_PORT to an unused port.`);
   }
 
   ensureWebDir();
