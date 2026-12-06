@@ -13,36 +13,40 @@
   --safe-area-top: env(safe-area-inset-top, 0px);
 }
 :root[data-life-mode="prod"] {
-  --text: #173328;
-  --muted: #4c6559;
-  --accent: #195846;
-  --accent-hover: #124537;
-  --accent-soft: #c2ded0;
-  --line: #cfdfd5;
+  --text: #203b46;
+  --muted: #526b78;
+  --accent: #256d68;
+  --accent-hover: #1b5753;
+  --accent-soft: #dcefeb;
+  --line: #d2e0e5;
   --accent-border: var(--line);
-  --focus: #38836a;
-  --surface: #eff6f1;
-  --panel: #fff;
-  --panel-radius: 14px;
+  --focus: #36847f;
+  --surface: #edf5f6;
+  --panel: #f8fcfd;
+  --panel-radius: 22px;
+  --field-bg: #fff;
+  --glass-edge: #fff;
+  --glass-shadow: 0 12px 36px rgba(45, 77, 95, .07), inset 0 1px 0 rgba(255, 255, 255, .8);
+  --dialog-bg: #f8fcfd;
   --field-text: var(--text);
   --secondary-text: var(--accent);
   --label-text: var(--muted);
-  --header-bg: #dcebe2;
-  --surface-muted: #e9f2eb;
+  --header-bg: #f4fafb;
+  --surface-muted: #e6f1f2;
   --list-divider: var(--line);
-  --list-stripe: #f6faf7;
-  --navigation-bg: var(--panel);
-  --overview-bg: var(--surface-muted);
+  --list-stripe: #edf5f7;
+  --navigation-bg: #f8fcfd;
+  --overview-bg: #e3f1ee;
   --overview-text: var(--text);
   --overview-muted: var(--muted);
   --overview-divider: var(--line);
-  --overview-shadow: none;
-  --income-ink: #246044;
-  --income-bg: #ecf4ee;
-  --expense-ink: #9a3f3c;
-  --expense-bg: #f8eeee;
-  --overview-income: #538466;
-  --overview-expense: #b3645e;
+  --overview-shadow: var(--glass-shadow);
+  --income-ink: #256d68;
+  --income-bg: #e3f1ed;
+  --expense-ink: #a35350;
+  --expense-bg: #f8eae6;
+  --overview-income: #448f81;
+  --overview-expense: #ba7963;
 }
 * { box-sizing: border-box; }
 html { scroll-padding-top: calc(var(--safe-area-top) + 90px); touch-action: manipulation; }
@@ -96,3 +100,168 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .bottom-navigation svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 360px) { .app-header { padding-inline: 16px; } .app-content { padding-inline: 14px; } .page-heading h1, .page-heading h2 { font-size: 25px; } .button { padding-inline: 13px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* PROD glass surfaces use opaque defaults when backdrop filtering is unavailable. */
+:root[data-life-mode="prod"] body { isolation: isolate; }
+:root[data-life-mode="prod"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 4% 8%, rgba(158, 214, 201, .52), transparent 48%),
+    radial-gradient(ellipse at 96% 20%, rgba(188, 201, 236, .48), transparent 46%),
+    radial-gradient(ellipse at 60% 100%, rgba(186, 220, 237, .45), transparent 52%),
+    #edf5f6;
+}
+:root[data-life-mode="prod"] .app-shell::before { background: var(--header-bg); }
+:root[data-life-mode="prod"] .app-header {
+  border-bottom-color: var(--glass-edge);
+  box-shadow: 0 4px 24px rgba(45, 77, 95, .04);
+}
+:root[data-life-mode="prod"] .brand-mark {
+  background: var(--accent-soft);
+  border: 1px solid var(--glass-edge);
+}
+:root[data-life-mode="prod"] .panel,
+:root[data-life-mode="prod"] .item-list,
+:root[data-life-mode="prod"] .summary-box,
+:root[data-life-mode="prod"] .month-overview,
+:root[data-life-mode="prod"] .ledger-dialog {
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+}
+:root[data-life-mode="prod"] .summary-box { background: var(--overview-bg); }
+:root[data-life-mode="prod"] .summary-box.income { background: var(--income-bg); }
+:root[data-life-mode="prod"] .item-card { background: transparent; }
+:root[data-life-mode="prod"] .item-card:nth-child(even) { background: var(--list-stripe); }
+:root[data-life-mode="prod"] .item-card:hover { background: var(--surface-muted); }
+:root[data-life-mode="prod"] .field > input,
+:root[data-life-mode="prod"] .field > select,
+:root[data-life-mode="prod"] .field > textarea {
+  background: var(--field-bg);
+  color: var(--text);
+  border-color: var(--line);
+  border-radius: 13px;
+}
+:root[data-life-mode="prod"] .field input::placeholder,
+:root[data-life-mode="prod"] .field textarea::placeholder { color: var(--muted); }
+:root[data-life-mode="prod"] .button-primary {
+  box-shadow: 0 5px 12px rgba(37, 109, 104, .16), inset 0 1px 0 rgba(255, 255, 255, .16);
+}
+:root[data-life-mode="prod"] .button-secondary,
+:root[data-life-mode="prod"] .logout-button { background: var(--field-bg); }
+:root[data-life-mode="prod"] .button-secondary:hover:not(:disabled),
+:root[data-life-mode="prod"] .logout-button:hover:not(:disabled) { background: var(--accent-soft); }
+:root[data-life-mode="prod"] .bottom-navigation {
+  border-color: var(--glass-edge);
+  box-shadow: 0 -8px 32px rgba(45, 77, 95, .07), inset 0 1px 0 rgba(255, 255, 255, .8);
+}
+:root[data-life-mode="prod"] .bottom-navigation button.active { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6); }
+:root[data-life-mode="prod"] .ledger-dialog { background: var(--dialog-bg); }
+:root[data-life-mode="prod"] .ledger-dialog::backdrop { background: rgba(32, 59, 70, .26); }
+:root[data-life-mode="prod"] .close-button { background: var(--surface-muted); color: var(--text); }
+:root[data-life-mode="prod"] .kind-option { border-color: var(--line); color: var(--muted); }
+:root[data-life-mode="prod"] .kind-option.selected { color: var(--accent); background: var(--accent-soft); }
+:root[data-life-mode="prod"] .amount-input { border-color: var(--line); }
+:root[data-life-mode="prod"] .amount-input:focus-within { border-color: var(--accent); }
+:root[data-life-mode="prod"] .amount-input input,
+:root[data-life-mode="prod"] .panel-heading h3,
+:root[data-life-mode="prod"] .annual-amounts dd,
+:root[data-life-mode="prod"] .category-topline strong { color: var(--text); }
+:root[data-life-mode="prod"] .setting-description,
+:root[data-life-mode="prod"] .setting-note,
+:root[data-life-mode="prod"] .section-eyebrow,
+:root[data-life-mode="prod"] .period-selector .field > span,
+:root[data-life-mode="prod"] .statistics-note,
+:root[data-life-mode="prod"] .loading-panel,
+:root[data-life-mode="prod"] .subtle-label,
+:root[data-life-mode="prod"] .annual-amounts dt,
+:root[data-life-mode="prod"] .chart-legend,
+:root[data-life-mode="prod"] .chart-empty,
+:root[data-life-mode="prod"] .trend-month,
+:root[data-life-mode="prod"] .bar-amount,
+:root[data-life-mode="prod"] .category-name,
+:root[data-life-mode="prod"] .category-percentage,
+:root[data-life-mode="prod"] .transfer-summary,
+:root[data-life-mode="prod"] .transfer-summary > span:last-child,
+:root[data-life-mode="prod"] .pagination > span,
+:root[data-life-mode="prod"] .detail-hero > span,
+:root[data-life-mode="prod"] .detail-fields dt,
+:root[data-life-mode="prod"] .editor .eyebrow,
+:root[data-life-mode="prod"] .kind-field legend,
+:root[data-life-mode="prod"] .amount-field > span,
+:root[data-life-mode="prod"] .amount-input > span,
+:root[data-life-mode="prod"] .save-hint,
+:root[data-life-mode="prod"] .captcha-notice,
+:root[data-life-mode="prod"] .captcha-placeholder { color: var(--muted); }
+:root[data-life-mode="prod"] .detail-fields,
+:root[data-life-mode="prod"] .detail-fields > div,
+:root[data-life-mode="prod"] .captcha-image { border-color: var(--line); }
+:root[data-life-mode="prod"] .annual-amounts .income-text,
+:root[data-life-mode="prod"] .selected-trend-row .trend-month { color: var(--accent); }
+:root[data-life-mode="prod"] .annual-amounts .expense-text { color: var(--expense-ink); }
+:root[data-life-mode="prod"] .selected-trend-row { background: var(--accent-soft); }
+:root[data-life-mode="prod"] .bar-track,
+:root[data-life-mode="prod"] .category-track { background: var(--surface-muted); }
+:root[data-life-mode="prod"] .income-fill,
+:root[data-life-mode="prod"] .loading-dot { background: var(--overview-income); }
+:root[data-life-mode="prod"] .expense-fill { background: var(--overview-expense); }
+:root[data-life-mode="prod"] .switch-track { background: #c4d6db; }
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root[data-life-mode="prod"] {
+    --panel: rgba(255, 255, 255, .7);
+    --field-bg: rgba(255, 255, 255, .72);
+    --glass-edge: rgba(255, 255, 255, .88);
+    --line: rgba(113, 146, 158, .22);
+    --header-bg: rgba(249, 253, 254, .74);
+    --navigation-bg: rgba(249, 253, 254, .82);
+    --dialog-bg: rgba(249, 253, 254, .92);
+    --surface-muted: rgba(217, 235, 239, .66);
+    --list-stripe: rgba(255, 255, 255, .28);
+    --overview-bg: rgba(228, 245, 239, .72);
+    --income-bg: rgba(222, 242, 233, .78);
+    --accent-soft: rgba(206, 231, 225, .78);
+  }
+  :root[data-life-mode="prod"] .app-shell::before,
+  :root[data-life-mode="prod"] .app-header,
+  :root[data-life-mode="prod"] .panel,
+  :root[data-life-mode="prod"] .item-list,
+  :root[data-life-mode="prod"] .summary-box,
+  :root[data-life-mode="prod"] .month-overview,
+  :root[data-life-mode="prod"] .bottom-navigation,
+  :root[data-life-mode="prod"] .ledger-dialog {
+    -webkit-backdrop-filter: blur(20px) saturate(125%);
+    backdrop-filter: blur(20px) saturate(125%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-life-mode="prod"] {
+    --panel: #f8fcfd;
+    --field-bg: #fff;
+    --glass-edge: #fff;
+    --line: #d2e0e5;
+    --header-bg: #f4fafb;
+    --navigation-bg: #f8fcfd;
+    --dialog-bg: #f8fcfd;
+    --surface-muted: #e6f1f2;
+    --list-stripe: #edf5f7;
+    --overview-bg: #e3f1ee;
+    --income-bg: #e3f1ed;
+    --accent-soft: #dcefeb;
+  }
+  :root[data-life-mode="prod"] .app-shell::before,
+  :root[data-life-mode="prod"] .app-header,
+  :root[data-life-mode="prod"] .panel,
+  :root[data-life-mode="prod"] .item-list,
+  :root[data-life-mode="prod"] .summary-box,
+  :root[data-life-mode="prod"] .month-overview,
+  :root[data-life-mode="prod"] .bottom-navigation,
+  :root[data-life-mode="prod"] .ledger-dialog,
+  :root[data-life-mode="prod"] .ledger-dialog::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
