@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { loadTs } from './load-ts.mjs';
+
+const { biometricState, createBiometricController } = await loadTs('../src/services/biometrics.ts');
+const serverUrl = 'https://life.example.test';
+const scope = 'dev:' + serverUrl;
+const token = 'a'.repeat(64);
+const user = { id: 7, account: 'alice', name: 'Alice', menuPermissions: ['item'] };
+const session = { serverUrl, user, token };
+
+function harness(t, saved = true) {
+  const storage = new Map();
+  const original = globalThis.window;
+  globalThis.window = { localStorage: {
+    getItem: key => storage.get(key) ?? null,
+    removeItem: key => storage.delete(key),
+    setItem: (key, value) => storage.set(key, value),
+  } };
+  t.after(() => {
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  });
+  const events = [];
+  const vault = {
+    async status() { return { available: true, kind: 'face', saved }; },
+    async save(options) { events.push(['save', options]); },
+    async read(options) { events.push(['read', options]); return { token, userId: '7' }; },
+    async remove(options) { events.push(['remove', options]); },
+  };
+  const state = biometricState();
+  const h = { current: null, state, events, storage, vault };
+  const deps = {
+    vault, scope, serverUrl, current: () => h.current,
+    async checkToken(value) { events.push(['check', value]); return user; },
+    restored(next) { events.push(['restored', next]); h.current = next; },
+    signedOut(message) { events.push(['signedOut', message]); h.current = null; },
+  };
+  return Object.assign(h, { deps, controller: createBiometricController(state, deps) });
+}
+
+test('password login needs explicit consent and stores only the consent boolean in web storage', async t => {
+  const h = harness(t, false);
+  await h.controller.initialize();
+  h.current = session;
+  await h.controller.passwordLogin(session, true);
+  assert.equal(h.state.offer, true);
+  assert.equal(h.state.saved, false);
+  assert.equal(h.state.label, 'Face ID');
+  assert.ok(!h.events.some(e => e[0] === 'save'));
+  await h.controller.setEnabled(true);
+  assert.deepEqual(h.events.at(-1), ['save', { scope, token, userId: '7' }]);
+  assert.equal(h.state.saved, true);
+  assert.equal(h.state.offer, false);
+  assert.deepEqual([...h.storage.values()], ['true']);
+  await h.controller.setEnabled(false);
+  assert.deepEqual(h.events.at(-1), ['remove', { scope }]);
+  assert.equal(h.state.saved, false);
+  await h.controller.passwordLogin(session, true);
+  assert.equal(h.state.offer, false);
+  assert.equal(h.events.filter(e => e[0] === 'save').length, 1);
+});
+
+test('decline is per account, no automatic enrollment without finance permission', async t => {
+  const h = harness(t, false);
+  await h.controller.initialize();
+  h.current = session;
+  await h.controller.passwordLogin(session, true);
+  h.controller.decline();
+  await h.controller.passwordLogin(session, true);
+  assert.equal(h.state.offer, false);
+  h.current = { ...session, user: { ...user, id: 8 } };
+  await h.controller.passwordLogin(h.current, false);
+  assert.equal(h.state.offer, false);
+  await h.controller.passwordLogin(h.current, true);
+  assert.equal(h.state.offer, true);
+});
+
+test('cold start authenticates with the vault then fetches current permissions', async t => {
+  const h = harness(t);
+  await h.controller.initialize();
+  assert.deepEqual(h.events, [['read', { scope }], ['check', token], ['restored', session]]);
+  assert.equal(h.state.busy, false);
+  assert.equal(h.state.offer, false);
+  assert.equal(h.storage.size, 0);
+});
+
+test('foreground threshold, cancellation and offline verification keep the lock until verified', async t => {
+  const h = harness(t);
+  await h.controller.initialize();
+  assert.equal(h.controller.lockIfNeeded(299999), false);
+  assert.equal(h.state.locked, false);
+  assert.equal(h.controller.lockIfNeeded(300000), true);
+  assert.equal(h.state.locked, true);
+  const { read } = h.vault;
+  h.vault.read = async () => { throw { code: 'CANCELLED' }; };
+  await h.controller.restore();
+  assert.match(h.state.notice, /取消/);
+  assert.equal(h.state.locked, true);
+  h.vault.read = read;
+  const { checkToken } = h.deps;
+  for (const status of [0, 403, 429, 503]) {
+    h.deps.checkToken = async () => { throw { status }; };
+    await h.controller.restore();
+    assert.equal(h.state.saved, true);
+    assert.equal(h.state.locked, true);
+    assert.ok(!h.events.some(e => e[0] === 'remove'));
+  }
+  h.deps.checkToken = checkToken;
+  await h.controller.restore();
+  assert.equal(h.state.locked, false);
+  assert.equal(h.state.notice, '');
+});
+
+for (const reason of ['expired token', 'account mismatch', 'changed biometrics', 'malformed token']) {
+  test(reason + ' invalidates the saved session and falls back to password', async t => {
+    const h = harness(t);
+    if (reason === 'expired token') h.deps.checkToken = async () => { throw { status: 401 }; };
+    if (reason === 'account mismatch') h.deps.checkToken = async () => ({ ...user, id: 11 });
+    if (reason === 'changed biometrics') h.vault.read = async () => { throw { code: 'INVALIDATED' }; };
+    if (reason === 'malformed token') h.vault.read = async () => ({ token: 'bad', userId: '7' });
+    await h.controller.initialize();
+    assert.equal(h.current, null);
+    assert.equal(h.state.saved, false);
+    assert.equal(h.state.busy, false);
+    assert.equal(h.events.at(-2)[0], 'signedOut');
+    assert.deepEqual(h.events.at(-1), ['remove', { scope }]);
+    assert.ok(!h.events.some(e => e[0] === 'restored'));
+  });
+}
+
+test('logout invalidates in-flight verification and duplicate attempts are ignored', async t => {
+  const h = harness(t);
+  let complete, started;
+  const pending = new Promise(resolve => { started = resolve; });
+  h.deps.checkToken = () => new Promise(resolve => { complete = resolve; started(); });
+  const first = h.controller.initialize();
+  await pending;
+  await h.controller.restore();
+  await h.controller.forget();
+  complete(user);
+  await first;
+  assert.equal(h.current, null);
+  assert.equal(h.state.saved, false);
+  assert.deepEqual(h.events, [['read', { scope }], ['remove', { scope }]]);
+});
+
+test('an interrupted enrollment cannot re-enable quick login after logout', async t => {
+  const h = harness(t, false);
+  await h.controller.initialize();
+  h.current = session;
+  let complete;
+  h.vault.save = () => new Promise(resolve => { complete = resolve; });
+  const save = h.controller.setEnabled(true);
+  h.current = null;
+  await h.controller.forget();
+  complete();
+  await save;
+  assert.equal(h.state.saved, false);
+  assert.equal(h.storage.size, 0);
+});
+
+test('failed removal in settings does not indicate that the credential was deleted', async t => {
+  const h = harness(t);
+  await h.controller.initialize();
+  h.vault.remove = async () => { throw new Error('unavailable'); };
+  await h.controller.setEnabled(false);
+  assert.equal(h.state.saved, true);
+  assert.match(h.state.notice, /未能确认/);
+});
+
+test('interrupted logout retries deletion before any cold start read', async t => {
+  const h = harness(t);
+  const { remove } = h.vault;
+  h.vault.remove = async () => { throw new Error('unavailable'); };
+  await h.controller.forget();
+  assert.match(h.state.notice, /未能确认/);
+  h.vault.remove = remove;
+  const state = biometricState();
+  await createBiometricController(state, h.deps).initialize();
+  assert.deepEqual(h.events, [['remove', { scope }]]);
+  assert.equal(h.storage.size, 0);
+  assert.equal(state.saved, false);
+});

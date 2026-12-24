@@ -40,6 +40,17 @@ function expectError(check) {
 }
 
 describe('life-api contract', { concurrency: false }, () => {
+  test('session restoration verifies the bearer token with the server without reusing cached permissions', async () => {
+    await withFetch(() => json({ status: 200, data: user }), async calls => {
+      const restored = await createLifeApi({ serverUrl, token: 'existing-token' }).getCurrentUser();
+      assert.equal(restored.id, user.id);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url.href, serverUrl + '/life/auth/info');
+      assert.equal(calls[0].init.cache, 'no-store');
+      assert.equal(calls[0].headers.get('Authorization'), 'Bearer existing-token');
+    });
+  });
+
   test('login sends credentials directly and retains current menu permissions', async () => {
     const permitted = { ...user, menuPermissions: ['item'] };
     await withFetch((call, index) => index === 1

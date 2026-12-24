@@ -197,10 +197,10 @@ export function createLifeApi(options: ApiOptions) {
       if (result.data !== true || typeof result.message !== 'string' || !result.message) {
         throw new ApiError(result.data === false ? '用户名或密码错误。' : '登录响应格式不正确。', result.data === false ? 401 : 0, false, result);
       }
-      const info = await request('/auth/info', {}, result.message);
+      const info = await request('/auth/info', { cache: 'no-store' }, result.message);
       return { serverUrl, token: result.message, user: mapUser(info.data) };
     },
-    async getCurrentUser() { return mapUser((await request('/auth/info')).data); },
+    async getCurrentUser() { return mapUser((await request('/auth/info', { cache: 'no-store' })).data); },
     async logout() { await write('/auth/logout', 'POST', {}); },
     async listItems(filters: ItemFilters): Promise<ItemList> {
       const result = await request(withQuery('/items/query', { ...filters }));

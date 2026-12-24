@@ -6,24 +6,32 @@
       <p>记录日常开销，也看见生活的方向。</p>
       <div class="intro-decoration" aria-hidden="true"><span>日常</span><span>计划</span><span>生活</span></div>
     </div>
-    <form class="login-form panel" @submit.prevent="controller.submit">
+    <form class="login-form panel" @submit.prevent="!busy && controller.submit()">
       <div class="login-heading"><h2>欢迎回来</h2><p>使用现有 Life 账号登录</p></div>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-      <label class="field"><span>账号</span><input v-model.trim="form.username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" placeholder="请输入账号" :disabled="form.loading" required /></label>
-      <label class="field"><span>密码</span><input v-model="form.password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" :disabled="form.loading" required /></label>
-      <section v-if="form.captchaRequired" class="captcha-section" aria-label="登录图形验证码">
-        <p class="captcha-notice">登录尝试较多，请填写图形验证码。</p>
-        <div class="captcha-image-row">
-          <img v-if="form.captchaImage" :key="form.captchaId" :src="form.captchaImage" :data-captcha-id="form.captchaId" alt="登录图形验证码" class="captcha-image" @error="onCaptchaImageError" />
-          <p v-else class="captcha-placeholder" role="status">{{ form.captchaLoading ? '正在加载验证码…' : '请刷新验证码' }}</p>
-          <button class="captcha-refresh" type="button" :disabled="form.loading || form.captchaLoading" @click="controller.refreshCaptcha">刷新验证码</button>
-        </div>
-        <label class="field"><span>图形验证码</span><input v-model.trim="form.captchaCode" name="captchaCode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="5" placeholder="请输入图片中的 5 位字符" :disabled="form.loading || form.captchaLoading || !form.captchaId" /></label>
-        <p v-if="form.captchaError" class="error" role="alert">{{ form.captchaError }}</p>
-        <p class="captcha-notice">验证码 2 分钟内有效，每次提交后需重新获取。</p>
-      </section>
-      <p v-if="form.error" class="error" role="alert">{{ form.error }}</p>
-      <button class="button button-primary login-submit" type="submit" :disabled="form.loading || form.captchaLoading || (form.captchaRequired && !form.captchaId)">{{ form.loading ? '正在登录…' : '登录 Life' }}<span aria-hidden="true">↗</span></button>
+      <template v-if="quickLogin">
+        <button type="button" class="button button-secondary" :disabled="busy || form.loading || form.captchaLoading" @click="emit('unlock')">
+          {{ busy ? '正在验证…' : '使用' + quickLogin + '登录' }}
+        </button>
+        <span class="login-divider">或使用账号密码</span>
+      </template>
+      <fieldset class="password-fields" :disabled="busy">
+        <label class="field"><span>账号</span><input v-model.trim="form.username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" placeholder="请输入账号" :disabled="form.loading" required /></label>
+        <label class="field"><span>密码</span><input v-model="form.password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" :disabled="form.loading" required /></label>
+        <section v-if="form.captchaRequired" class="captcha-section" aria-label="登录图形验证码">
+          <p class="captcha-notice">登录尝试较多，请填写图形验证码。</p>
+          <div class="captcha-image-row">
+            <img v-if="form.captchaImage" :key="form.captchaId" :src="form.captchaImage" :data-captcha-id="form.captchaId" alt="登录图形验证码" class="captcha-image" @error="onCaptchaImageError" />
+            <p v-else class="captcha-placeholder" role="status">{{ form.captchaLoading ? '正在加载验证码…' : '请刷新验证码' }}</p>
+            <button class="captcha-refresh" type="button" :disabled="form.loading || form.captchaLoading" @click="controller.refreshCaptcha">刷新验证码</button>
+          </div>
+          <label class="field"><span>图形验证码</span><input v-model.trim="form.captchaCode" name="captchaCode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="5" placeholder="请输入图片中的 5 位字符" :disabled="form.loading || form.captchaLoading || !form.captchaId" /></label>
+          <p v-if="form.captchaError" class="error" role="alert">{{ form.captchaError }}</p>
+          <p class="captcha-notice">验证码 2 分钟内有效，每次提交后需重新获取。</p>
+        </section>
+        <p v-if="form.error" class="error" role="alert">{{ form.error }}</p>
+        <button class="button button-primary login-submit" type="submit" :disabled="form.loading || form.captchaLoading || (form.captchaRequired && !form.captchaId)">{{ form.loading ? '正在登录…' : '登录 Life' }}<span aria-hidden="true">↗</span></button>
+      </fieldset>
       <p class="login-footnote">电脑与手机，共享同一份生活记录。</p>
     </form>
   </section>
@@ -36,8 +44,8 @@ import { createLoginController, createLoginState } from '../services/login';
 import { resolveServerConfig } from '../config/server';
 import type { AppSession } from '../types';
 
-const props = defineProps<{ serverUrl: string; notice: string }>();
-const emit = defineEmits<{ loggedIn: [session: AppSession] }>();
+const props = defineProps<{ serverUrl: string; notice: string; busy: boolean; quickLogin: string }>();
+const emit = defineEmits<{ loggedIn: [session: AppSession]; unlock: [] }>();
 const form = reactive(createLoginState(props.serverUrl));
 const controller = createLoginController(form, {
   api: serverUrl => createLifeApi(resolveServerConfig(serverUrl, import.meta.env.DEV)),
@@ -61,6 +69,9 @@ onBeforeUnmount(controller.dispose);
 .intro-decoration span { padding: 8px 18px; border: 1px solid var(--accent-border, #d9dfcd); border-radius: 40px; color: var(--secondary-text, #728263); background: var(--accent-soft, #edf0e6); font-size: 12px; }
 .intro-decoration span:nth-child(2) { transform: rotate(-7deg); }
 .login-form { display: grid; gap: 20px; padding: 28px 24px; }
+.password-fields { display: grid; gap: 20px; border: 0; min-width: 0; margin: 0; padding: 0; }
+.login-divider { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); }
+.login-divider::before, .login-divider::after { content: ''; height: 1px; flex: 1; background: var(--line); }
 .login-heading h2 { margin: 0 0 8px; font-size: 23px; }
 .login-heading p { color: var(--label-text, #7b8476); margin: 0; font-size: 13px; }
 .captcha-section { display: grid; gap: 12px; min-width: 0; }

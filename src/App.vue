@@ -1,5 +1,5 @@
 <template>
-  <div class="app-shell">
+  <div v-show="!bio.locked" class="app-shell">
     <header class="app-header">
       <a class="brand" href="#" aria-label="Life 首页" @click.prevent="activeTab = 'items'">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M9 6v20h15M16 6v13h8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -15,16 +15,19 @@
     <p v-if="!online" class="offline-banner" role="status">当前无网络，请保留表单，联网后重试。</p>
 
     <main v-if="session && api" :key="sessionGeneration" class="app-content">
+      <p v-if="bio.notice && !bio.offer" class="notice" role="status">{{ bio.notice }}</p>
       <p v-if="!canUseItems" class="notice" role="alert">当前账号没有财务管理权限，请联系管理员授权后重新登录。</p>
       <template v-else>
       <p v-if="session.user.isAdmin === 0" class="scope-note">管理员视图 · 明细与统计包含全部用户的数据，与 Web 版范围一致。</p>
       <ItemsView v-show="activeTab === 'items'" :api="api" :revision="0" :hide-income="hideIncome" @saved="revision += 1" />
       <StatisticsView v-if="statisticsVisited" v-show="activeTab === 'statistics'" :api="api" :revision="revision" :hide-income="hideIncome" />
-      <SettingsView v-if="activeTab === 'settings'" :hide-income="hideIncome" :save-notice="preferenceSaveNotice" @update:hide-income="setHideIncome" />
+      <SettingsView v-if="activeTab === 'settings'" :hide-income="hideIncome" :save-notice="preferenceSaveNotice"
+        :biometric="nativeBiometrics ? bio : undefined" @update:hide-income="setHideIncome" @update:biometric="biometrics?.setEnabled($event)" />
       </template>
     </main>
     <main v-else class="login-content">
-      <LoginView :server-url="serverUrl" :notice="loginNotice" @logged-in="startSession" />
+      <LoginView :server-url="serverUrl" :notice="bio.notice || loginNotice" :busy="bio.busy"
+        :quick-login="bio.saved ? bio.label : ''" @unlock="biometrics?.restore()" @logged-in="passwordLogin" />
     </main>
 
     <nav v-if="session && canUseItems" class="bottom-navigation" aria-label="主导航">
@@ -42,20 +45,27 @@
       </button>
     </nav>
   </div>
+  <BiometricDialog v-if="bio.locked || bio.offer" :biometric="bio"
+    @confirm="bio.locked ? biometrics?.restore() : biometrics?.setEnabled(true)"
+    @dismiss="bio.locked ? logout() : biometrics?.decline()" />
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
+import type { PluginListenerHandle } from '@capacitor/core';
+import BiometricDialog from './components/BiometricDialog.vue';
 import LoginView from './views/LoginView.vue';
 import ItemsView from './views/ItemsView.vue';
 import StatisticsView from './views/StatisticsView.vue';
 import SettingsView from './views/SettingsView.vue';
-import { createLifeApi, type LifeApi } from './services/api';
+import { createLifeApi, normalizeServerUrl, type LifeApi } from './services/api';
+import { biometricState, createBiometricController } from './services/biometrics';
+import { nativeBiometrics } from './services/biometricNative';
 import { readHideIncomePreference, saveHideIncomePreference } from './services/preferences';
 import { resolveServerConfig } from './config/server';
 import type { AppSession } from './types';
 
-// Session and business data stay in memory. Cold starts require a fresh login.
+// Business data stays in memory. Only an opted-in native vault can restore a token.
 const session = shallowRef<AppSession | null>(null);
 const api = shallowRef<LifeApi | null>(null);
 const isProd = import.meta.env.MODE === 'prod';
@@ -70,6 +80,48 @@ const statisticsVisited = ref(false);
 const revision = ref(0);
 const online = ref(navigator.onLine);
 const canUseItems = computed(() => session.value?.user.isAdmin === 0 || session.value?.user.menuPermissions?.includes('item') === true);
+const bio = reactive(biometricState());
+let biometrics: ReturnType<typeof createBiometricController> | undefined;
+let foregroundListener: PluginListenerHandle | undefined;
+let disposed = false;
+
+async function prepareBiometrics() {
+  const vault = nativeBiometrics;
+  if (!vault) return;
+  bio.busy = true;
+  try {
+    const config = resolveServerConfig(serverUrl.value, import.meta.env.DEV);
+    const address = normalizeServerUrl(config.serverUrl, config.allowHttp);
+    const controller = createBiometricController(bio, {
+      vault, serverUrl: address, scope: (isProd ? 'prod:' : 'dev:') + address,
+      current: () => session.value,
+      checkToken: token => createLifeApi({ ...config, token }).getCurrentUser(),
+      restored(next) {
+        // Keep the editor and its unsaved draft when resuming the same session.
+        if (session.value && session.value.user.isAdmin === next.user.isAdmin) session.value = next;
+        else startSession(next);
+      },
+      signedOut: clearSession,
+    });
+    foregroundListener = await vault.addListener('foreground', async ({ elapsedMs }) => {
+      const locked = controller.lockIfNeeded(elapsedMs);
+      await nextTick();
+      if (locked) await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await vault.reveal().catch(() => {});
+      if (locked && !disposed) void controller.restore();
+    });
+    if (disposed) {
+      await foregroundListener.remove();
+      return;
+    }
+    biometrics = controller;
+    await vault.reveal();
+    await controller.initialize();
+  } catch {
+    bio.busy = false;
+    bio.notice = '生物识别暂不可用，请使用账号密码登录。';
+  }
+}
 
 function clearSession(message: string) {
   sessionGeneration.value += 1;
@@ -92,16 +144,25 @@ function startSession(next: AppSession) {
     ...resolveServerConfig(next.serverUrl, import.meta.env.DEV), token: next.token,
     onUnauthorized: () => {
       // Late responses from a previous account must not clear a newer session.
-      if (session.value && sessionGeneration.value === generation) clearSession('登录已过期，请重新登录。');
+      if (session.value && sessionGeneration.value === generation) {
+        clearSession('登录已过期，请重新登录。');
+        void biometrics?.forget();
+      }
     },
   });
   session.value = next;
   loginNotice.value = '';
 }
 
+function passwordLogin(next: AppSession) {
+  startSession(next);
+  void biometrics?.passwordLogin(next, canUseItems.value);
+}
+
 function logout() {
   const previousApi = api.value;
   clearSession('已退出登录。');
+  void biometrics?.forget();
   const generation = sessionGeneration.value;
   void previousApi?.logout().catch(() => {
     if (!session.value && sessionGeneration.value === generation) {
@@ -125,10 +186,14 @@ function setHideIncome(value: boolean) {
 
 function updateConnection() { online.value = navigator.onLine; }
 onMounted(() => {
+  void prepareBiometrics();
   window.addEventListener('online', updateConnection);
   window.addEventListener('offline', updateConnection);
 });
 onBeforeUnmount(() => {
+  disposed = true;
+  biometrics?.dispose();
+  void foregroundListener?.remove();
   window.removeEventListener('online', updateConnection);
   window.removeEventListener('offline', updateConnection);
 });

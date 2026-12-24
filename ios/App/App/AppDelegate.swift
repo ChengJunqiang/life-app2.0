@@ -15,6 +15,7 @@ final class LifeViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        bridge?.registerPluginInstance(LifeBiometricsPlugin())
         guard let webView = webView else { return }
 
         // A full-screen WKWebView can pan its entire viewport when focusing an

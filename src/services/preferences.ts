@@ -23,8 +23,8 @@ function incomePreferenceKey(scope: PreferenceScope) {
   } catch { return; }
 }
 
-// Persist only a display preference. Sessions, credentials and amounts remain
-// in memory, and a different account/server starts with income hidden.
+// This store holds only display preferences. A different account/server
+// starts with income hidden.
 export function readHideIncomePreference(scope: PreferenceScope, storage = localPreferenceStorage()) {
   try {
     const key = incomePreferenceKey(scope);

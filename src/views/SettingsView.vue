@@ -18,12 +18,31 @@
       <p class="setting-note">此设置只影响当前账号在这台设备上的显示，不会修改或删除云端数据。</p>
     </section>
     <p v-if="saveNotice" class="notice" role="status">{{ saveNotice }}</p>
+    <section v-if="biometric" class="panel settings-panel" aria-labelledby="security-title">
+      <h3 id="security-title">登录与安全</h3>
+      <label class="setting-row" for="biometric-setting">
+        <span class="setting-copy">
+          <span class="setting-title">{{ biometric.label }}快捷登录</span>
+          <span id="biometric-description" class="setting-description">
+            {{ biometric.available || biometric.saved ? '重新打开 App 或在后台停留 5 分钟后，需要验证身份。登录过期后需重新输入密码。' : '请先在系统中开启指纹或面容识别，再重新打开 Life。' }}
+          </span>
+        </span>
+        <span class="switch-control">
+          <input id="biometric-setting" type="checkbox" role="switch" :checked="biometric.saved"
+            :disabled="biometric.busy || (!biometric.available && !biometric.saved)"
+            aria-describedby="biometric-description" @click.prevent="emit('update:biometric', !biometric.saved)" />
+          <span class="switch-track" aria-hidden="true"></span>
+        </span>
+      </label>
+      <p class="setting-note">本机已录入的生物特征均可用于验证。关闭快捷登录或退出账号会删除本机登录凭证。</p>
+    </section>
   </section>
 </template>
 
 <script setup lang="ts">
-defineProps<{ hideIncome: boolean; saveNotice: string }>();
-const emit = defineEmits<{ 'update:hideIncome': [value: boolean] }>();
+import type { BiometricState } from '../services/biometrics';
+defineProps<{ hideIncome: boolean; saveNotice: string; biometric?: BiometricState }>();
+const emit = defineEmits<{ 'update:hideIncome': [value: boolean]; 'update:biometric': [value: boolean] }>();
 function updateHideIncome(event: Event) {
   emit('update:hideIncome', (event.target as HTMLInputElement).checked);
 }
@@ -46,4 +65,5 @@ function updateHideIncome(event: Event) {
 .switch-control input:checked + .switch-track { background: var(--accent); }
 .switch-control input:checked + .switch-track::after { transform: translateX(20px); }
 .switch-control input:focus-visible + .switch-track { outline: 3px solid var(--focus, #789265); outline-offset: 3px; }
+.switch-control input:disabled + .switch-track { opacity: .55; }
 </style>

@@ -9,6 +9,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(LifeBiometricsPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Only the debug APK can contact the temporary HTTP DEV API. Its
