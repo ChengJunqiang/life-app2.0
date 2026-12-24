@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
+import { nativeApp } from './scripts/native-app.cjs';
 
 const config: CapacitorConfig = {
-  appId: 'com.life.mobile',
-  appName: 'Life',
+  ...nativeApp(),
   // Native bridge arguments and responses can contain the session token.
   loggingBehavior: 'none',
   webDir: 'dist',

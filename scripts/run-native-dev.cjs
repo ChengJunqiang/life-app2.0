@@ -2,6 +2,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { readMode } = require('./native-app.cjs');
 
 const platform = process.argv[2] || 'ios';
 const port = process.env.LIFE_APP_PORT || '5174';
@@ -24,7 +25,7 @@ function readServerMode() {
       response.on('data', (chunk) => { html += chunk; });
       response.on('error', () => resolve(undefined));
       response.on('end', () => {
-        const mode = response.statusCode === 200 && html.match(/<html\b[^>]*\bdata-life-mode="([^"]+)"/i)?.[1];
+        const mode = response.statusCode === 200 && readMode(html);
         resolve(mode || 'unknown');
       });
     });
@@ -147,7 +148,8 @@ async function main() {
 
   const capProcess = spawn(process.execPath, runArgs, {
     cwd: appRoot,
-    env: process.env,
+    // Live reload serves Vite directly, so dist may belong to a previous build.
+    env: { ...process.env, LIFE_LIVE_MODE: serverMode },
     stdio: 'inherit',
   });
 

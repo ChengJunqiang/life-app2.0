@@ -1,10 +1,19 @@
 apply plugin: 'com.android.application'
 
+// Use the environment of the copied assets for both debug and release builds.
+def capacitorConfig = file('src/main/assets/capacitor.config.json')
+def lifeApp = capacitorConfig.isFile()
+    ? new groovy.json.JsonSlurper().parse(capacitorConfig)
+    : [appId: 'com.life.mobile.dev', appName: 'Life Dev']
+
 android {
     namespace "com.life.mobile"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.life.mobile"
+        applicationId lifeApp.appId
+        resValue "string", "app_name", lifeApp.appName
+        resValue "string", "package_name", lifeApp.appId
+        resValue "string", "custom_url_scheme", lifeApp.appId
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

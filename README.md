@@ -85,7 +85,16 @@ LIFE_APP_ENV=prod npm run cap:sync      # 构建并同步到 iOS / Android
 
 ## 双平台原生工程
 
-`capacitor.config.ts` 固定应用 ID 为 `com.life.mobile`，使用本地打包资源 `dist/`；发布配置不依赖电脑开发服务器。iOS 和 Android 工程源码都应纳入 Git，Pods、Gradle 输出、复制的 Web 资源、个人签名和本机 SDK 路径由 `.gitignore` 排除。
+DEV 和 PROD 可以在同一台手机上同时安装。首次安装独立 DEV 版需要重新登录并按需开启生物识别。旧 DEV 版曾使用正式版标识 `com.life.mobile`，安装新 DEV 版不会覆盖旧 DEV 版。
+
+| 环境 | 桌面名称 | Android applicationId / iOS Bundle ID |
+| --- | --- | --- |
+| DEV | Life Dev | `com.life.mobile.dev` |
+| PROD | Life | `com.life.mobile` |
+
+`capacitor.config.ts` 按同步的 `dist/` 资源选择名称和应用标识，热重载时按正在运行的 Vite 环境选择。切换环境后，请重新同步对应平台再打包。只有 `prod` 模式使用正式版标识，Vite 默认的 `production` 模式仍使用 DEV 标识。API 地址由各环境的构建配置单独决定。iOS 真机签名需覆盖对应的 Bundle ID。
+
+发布配置不依赖电脑开发服务器。iOS 和 Android 工程源码都应纳入 Git，Pods、Gradle 输出、复制的 Web 资源、个人签名和本机 SDK 路径由 `.gitignore` 排除。
 
 如需补建缺失的工程：
 

@@ -1,0 +1,4 @@
+// Allow Xcode to open a fresh checkout before the first Capacitor copy.
+LIFE_DISPLAY_NAME = Life Dev
+LIFE_BUNDLE_ID = com.life.mobile.dev
+#include? "NativeApp.generated.xcconfig"
