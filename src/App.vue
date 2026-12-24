@@ -15,14 +15,15 @@
     <p v-if="!online" class="offline-banner" role="status">当前无网络，请保留表单，联网后重试。</p>
 
     <main v-if="session && api" :key="sessionGeneration" class="app-content">
-      <p v-if="bio.notice && !bio.offer" class="notice" role="status">{{ bio.notice }}</p>
+      <p v-if="bio.notice && !bio.offer && activeTab !== 'settings'" class="notice" role="status">{{ bio.notice }}</p>
       <p v-if="!canUseItems" class="notice" role="alert">当前账号没有财务管理权限，请联系管理员授权后重新登录。</p>
       <template v-else>
       <p v-if="session.user.isAdmin === 0" class="scope-note">管理员视图 · 明细与统计包含全部用户的数据，与 Web 版范围一致。</p>
       <ItemsView v-show="activeTab === 'items'" :api="api" :revision="0" :hide-income="hideIncome" @saved="revision += 1" />
       <StatisticsView v-if="statisticsVisited" v-show="activeTab === 'statistics'" :api="api" :revision="revision" :hide-income="hideIncome" />
       <SettingsView v-if="activeTab === 'settings'" :hide-income="hideIncome" :save-notice="preferenceSaveNotice"
-        :biometric="nativeBiometrics ? bio : undefined" @update:hide-income="setHideIncome" @update:biometric="biometrics?.setEnabled($event)" />
+        :biometric="nativeBiometrics ? bio : undefined" @update:hide-income="setHideIncome" @update:biometric="setBiometric"
+        @refresh-biometric="biometrics?.refreshAvailability()" />
       </template>
     </main>
     <main v-else class="login-content">
@@ -108,7 +109,9 @@ async function prepareBiometrics() {
       await nextTick();
       if (locked) await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       await vault.reveal().catch(() => {});
-      if (locked && !disposed) void controller.restore();
+      if (disposed) return;
+      if (locked) void controller.restore();
+      else void controller.refreshAvailability();
     });
     if (disposed) {
       await foregroundListener.remove();
@@ -121,6 +124,11 @@ async function prepareBiometrics() {
     bio.busy = false;
     bio.notice = '生物识别暂不可用，请使用账号密码登录。';
   }
+}
+
+function setBiometric(enabled: boolean) {
+  if (biometrics) void biometrics.setEnabled(enabled);
+  else bio.notice = '无法连接系统生物识别服务，请重新打开 Life 后再试。';
 }
 
 function clearSession(message: string) {

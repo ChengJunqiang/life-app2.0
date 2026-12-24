@@ -149,13 +149,119 @@ test('an interrupted enrollment cannot re-enable quick login after logout', asyn
   const h = harness(t, false);
   await h.controller.initialize();
   h.current = session;
-  let complete;
-  h.vault.save = () => new Promise(resolve => { complete = resolve; });
+  let complete, started;
+  const pending = new Promise(resolve => { started = resolve; });
+  h.vault.save = () => new Promise(resolve => { complete = resolve; started(); });
   const save = h.controller.setEnabled(true);
+  await pending;
   h.current = null;
   await h.controller.forget();
   complete();
   await save;
+  assert.equal(h.state.saved, false);
+  assert.equal(h.storage.size, 0);
+});
+
+test('face unlock alone cannot enable login, enrollment on return still needs a tap', async t => {
+  const h = harness(t, false);
+  const { status } = h.vault;
+  h.vault.status = async () => ({ available: false, saved: false, kind: 'biometric', reason: 'WEAK_ONLY' });
+  await h.controller.initialize();
+  h.current = session;
+  await h.controller.passwordLogin(session, true);
+  assert.equal(h.state.offer, false);
+  await h.controller.setEnabled(true);
+  assert.match(h.state.notice, /人脸.*指纹/);
+  assert.equal(h.state.saved, false);
+  assert.equal(h.storage.size, 0);
+  h.vault.status = status;
+  await h.controller.refreshAvailability();
+  assert.equal(h.state.available, true);
+  assert.equal(h.state.saved, false);
+  assert.equal(h.state.notice, '');
+  assert.deepEqual(h.events, [['remove', { scope }]]);
+  await h.controller.setEnabled(true);
+  assert.equal(h.events.at(-1)[0], 'save');
+  assert.equal(h.state.saved, true);
+});
+
+test('tap retries failed or stale status and lets Android prompt when preflight is inconclusive', async t => {
+  const h = harness(t, false);
+  h.current = session;
+  h.vault.status = async () => { throw Error('unavailable'); };
+  await h.controller.setEnabled(true);
+  assert.match(h.state.notice, /重试/);
+  assert.equal(h.state.busy, false);
+  assert.deepEqual(h.events, []);
+  h.vault.status = async () => ({ available: true, saved: false, kind: 'biometric', reason: 'UNKNOWN' });
+  await h.controller.setEnabled(true);
+  assert.equal(h.state.saved, true);
+  assert.equal(h.state.notice, '');
+  assert.equal(h.events.at(-1)[0], 'save');
+});
+
+test('recheck before enabling catches a removed enrollment, even if initially available', async t => {
+  const h = harness(t, false);
+  await h.controller.initialize();
+  h.current = session;
+  h.vault.status = async () => ({ available: false, saved: false, kind: 'biometric', reason: 'NOT_ENROLLED' });
+  await h.controller.setEnabled(true);
+  assert.equal(h.state.available, false);
+  assert.equal(h.state.saved, false);
+  assert.match(h.state.notice, /未检测到/);
+  assert.deepEqual(h.events, []);
+});
+
+test('passive status preserves saved credentials and removal still works without hardware', async t => {
+  const h = harness(t);
+  await h.controller.initialize();
+  h.events.length = 0;
+  h.vault.status = async () => ({ available: false, saved: false, kind: 'biometric', reason: 'HW_UNAVAILABLE' });
+  await h.controller.refreshAvailability();
+  assert.equal(h.state.saved, true);
+  assert.equal(h.state.available, false);
+  assert.deepEqual(h.events, []);
+  await h.controller.setEnabled(false);
+  assert.equal(h.state.saved, false);
+  assert.deepEqual(h.events, [['remove', { scope }]]);
+});
+
+test('foreground status replaces obsolete enrollment guidance and ignores late results when locked', async t => {
+  const h = harness(t, false);
+  h.current = session;
+  const { status } = h.vault;
+  h.vault.status = async () => ({ available: false, saved: false, kind: 'biometric', reason: 'WEAK_ONLY' });
+  await h.controller.setEnabled(true);
+  assert.match(h.state.notice, /指纹/);
+  h.vault.status = async () => ({ available: false, saved: false, kind: 'biometric', reason: 'HW_UNAVAILABLE' });
+  await h.controller.refreshAvailability();
+  assert.equal(h.state.reason, 'HW_UNAVAILABLE');
+  assert.equal(h.state.notice, '');
+  h.vault.status = status;
+  await h.controller.setEnabled(true);
+  let complete;
+  h.vault.status = () => new Promise(resolve => { complete = resolve; });
+  const pending = h.controller.refreshAvailability();
+  assert.equal(h.controller.lockIfNeeded(300000), true);
+  complete({ available: false, saved: false, kind: 'biometric' });
+  await pending;
+  assert.equal(h.state.locked, true);
+  assert.equal(h.state.saved, true);
+  assert.equal(h.state.available, true);
+  assert.deepEqual(h.events.map(([event]) => event), ['save']);
+});
+
+test('logout during the status check prevents saving the former session', async t => {
+  const h = harness(t, false);
+  h.current = session;
+  let complete;
+  h.vault.status = () => new Promise(resolve => { complete = resolve; });
+  const save = h.controller.setEnabled(true);
+  h.current = null;
+  await h.controller.forget();
+  complete({ available: true, saved: false, kind: 'biometric' });
+  await save;
+  assert.deepEqual(h.events, [['remove', { scope }]]);
   assert.equal(h.state.saved, false);
   assert.equal(h.storage.size, 0);
 });

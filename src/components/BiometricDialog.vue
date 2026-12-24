@@ -12,7 +12,7 @@
       {{ biometric.locked ? '已在后台停留至少 5 分钟，请验证身份后继续。' :
         '仅在本机安全保存登录凭证，不保存密码。重新打开 App 或在后台停留 5 分钟后，需要验证身份。' }}
     </p>
-    <p v-if="!biometric.locked">本机已录入的生物特征均可用于验证。登录有效期为 12 小时。</p>
+    <p v-if="!biometric.locked">本机已录入且符合安全要求的生物特征均可用于验证。登录有效期为 12 小时。</p>
     <p v-if="biometric.notice" class="notice" role="status">{{ biometric.notice }}</p>
     <button type="button" class="button button-primary" :disabled="biometric.busy" @click="emit('confirm')">
       {{ biometric.busy ? '正在验证…' : biometric.locked ? '使用' + biometric.label + '解锁' : '开启快捷登录' }}

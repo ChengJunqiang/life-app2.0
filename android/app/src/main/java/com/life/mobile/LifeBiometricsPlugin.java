@@ -1,11 +1,16 @@
 package com.life.mobile;
 
 import static androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG;
+import static androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import android.app.KeyguardManager;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,19 +49,77 @@ public final class LifeBiometricsPlugin extends Plugin {
         }
     }
 
-    private boolean available() {
-        return BiometricManager.from(getContext()).canAuthenticate(BIOMETRIC_STRONG)
-                == BiometricManager.BIOMETRIC_SUCCESS;
+    private static boolean canAttempt(int status) {
+        // Older Android versions may be unable to preflight a strong biometric.
+        // The prompt and the per-use Keystore operation still enforce strong authentication.
+        return status == BiometricManager.BIOMETRIC_SUCCESS
+                || status == BiometricManager.BIOMETRIC_STATUS_UNKNOWN;
+    }
+
+    private String statusReason(BiometricManager manager, int status) {
+        switch (status) {
+            case BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED:
+            case BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE:
+                // A weaker face unlock may be enrolled even when no strong credential is usable.
+                // This second query is for guidance only.
+                if (manager.canAuthenticate(BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS) {
+                    return "WEAK_ONLY";
+                }
+                if (status == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) return "NO_HARDWARE";
+                KeyguardManager keyguard = getContext().getSystemService(KeyguardManager.class);
+                return keyguard != null && !keyguard.isDeviceSecure() ? "NO_LOCK_SCREEN" : "NOT_ENROLLED";
+            case BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE:
+                return "HW_UNAVAILABLE";
+            case BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED:
+                return "SECURITY_UPDATE_REQUIRED";
+            case BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED:
+                return "UNSUPPORTED";
+            default:
+                return "UNKNOWN";
+        }
     }
 
     @PluginMethod
     public void status(PluginCall call) {
         try {
             BiometricSessionStore store = new BiometricSessionStore(getContext(), call.getString("scope"));
-            call.resolve(new JSObject().put("available", available()).put("kind", "biometric")
-                    .put("saved", store.exists()));
+            BiometricManager manager = BiometricManager.from(getContext());
+            int status = manager.canAuthenticate(BIOMETRIC_STRONG);
+            JSObject result = new JSObject().put("available", canAttempt(status)).put("kind", "biometric")
+                    .put("saved", store.exists());
+            if (status != BiometricManager.BIOMETRIC_SUCCESS) result.put("reason", statusReason(manager, status));
+            call.resolve(result);
         } catch (Exception e) {
             call.reject("Cannot check biometric login", "FAILED");
+        }
+    }
+
+    @PluginMethod
+    @SuppressWarnings("deprecation") // ACTION_FINGERPRINT_ENROLL is the enrollment action on API 28–29.
+    public void openSettings(PluginCall call) {
+        bridge.executeOnMainThread(() -> {
+            Intent enroll = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                enroll = new Intent(Settings.ACTION_BIOMETRIC_ENROLL)
+                        .putExtra(Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED, BIOMETRIC_STRONG);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                enroll = new Intent(Settings.ACTION_FINGERPRINT_ENROLL);
+            }
+            if ((enroll != null && launchSettings(enroll))
+                    || launchSettings(new Intent(Settings.ACTION_SECURITY_SETTINGS))) {
+                call.resolve();
+            } else {
+                call.reject("Cannot open security settings", "UNAVAILABLE");
+            }
+        });
+    }
+
+    private boolean launchSettings(Intent intent) {
+        try {
+            getActivity().startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
         }
     }
 
@@ -90,7 +153,8 @@ public final class LifeBiometricsPlugin extends Plugin {
 
     private void authenticate(PluginCall call, boolean saving) {
         try {
-            if (pending != null || !available()) {
+            BiometricManager manager = BiometricManager.from(getContext());
+            if (pending != null || !canAttempt(manager.canAuthenticate(BIOMETRIC_STRONG))) {
                 call.reject("Biometrics unavailable", "UNAVAILABLE");
                 return;
             }

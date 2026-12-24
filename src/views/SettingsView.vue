@@ -24,25 +24,56 @@
         <span class="setting-copy">
           <span class="setting-title">{{ biometric.label }}快捷登录</span>
           <span id="biometric-description" class="setting-description">
-            {{ biometric.available || biometric.saved ? '重新打开 App 或在后台停留 5 分钟后，需要验证身份。登录过期后需重新输入密码。' : '请先在系统中开启指纹或面容识别，再重新打开 Life。' }}
+            {{ biometric.available || biometric.saved ? '重新打开 App 或在后台停留 5 分钟后，需要验证身份。登录过期后需重新输入密码。'
+              : biometric.notice ? '点击开关可重新检测生物识别。' : unavailableMessage(biometric.reason) }}
           </span>
         </span>
         <span class="switch-control">
           <input id="biometric-setting" type="checkbox" role="switch" :checked="biometric.saved"
-            :disabled="biometric.busy || (!biometric.available && !biometric.saved)"
-            aria-describedby="biometric-description" @click.prevent="emit('update:biometric', !biometric.saved)" />
+            :disabled="biometric.busy"
+            aria-describedby="biometric-description" @change="updateBiometric" />
           <span class="switch-track" aria-hidden="true"></span>
         </span>
       </label>
-      <p class="setting-note">本机已录入的生物特征均可用于验证。关闭快捷登录或退出账号会删除本机登录凭证。</p>
+      <div ref="feedback" class="biometric-feedback">
+        <p v-if="biometric.notice && !biometric.offer" class="notice" role="status">{{ biometric.notice }}</p>
+        <template v-if="openBiometricSettings && !biometric.saved && !biometric.available && canEnroll">
+          <button type="button" class="button button-secondary" :disabled="biometric.busy" @click="openSettings">前往系统设置</button>
+          <p v-if="settingsError" class="notice" role="status">无法打开系统设置，请手动进入手机的安全设置添加指纹。</p>
+        </template>
+      </div>
+      <p class="setting-note">本机已录入且符合安全要求的生物特征均可用于验证。关闭快捷登录或退出账号会删除本机登录凭证。</p>
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import type { BiometricState } from '../services/biometrics';
-defineProps<{ hideIncome: boolean; saveNotice: string; biometric?: BiometricState }>();
-const emit = defineEmits<{ 'update:hideIncome': [value: boolean]; 'update:biometric': [value: boolean] }>();
+import { computed, onMounted, ref, watch } from 'vue';
+import { unavailableMessage, type BiometricState } from '../services/biometrics';
+import { openBiometricSettings } from '../services/biometricNative';
+const props = defineProps<{ hideIncome: boolean; saveNotice: string; biometric?: BiometricState }>();
+const emit = defineEmits<{ 'update:hideIncome': [value: boolean]; 'update:biometric': [value: boolean]; 'refresh-biometric': [] }>();
+const settingsError = ref(false);
+const feedback = ref<HTMLElement>();
+const canEnroll = computed(() => ['WEAK_ONLY', 'NOT_ENROLLED', 'NO_LOCK_SCREEN'].includes(props.biometric?.reason ?? ''));
+onMounted(() => { if (props.biometric) emit('refresh-biometric'); });
+watch([() => props.biometric?.notice, settingsError], ([notice, failed]) => {
+  if ((notice || failed) && !props.biometric?.offer) feedback.value?.scrollIntoView({ block: 'nearest' });
+}, { flush: 'post' });
+function updateBiometric(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const enabled = input.checked;
+  // Show the committed state until the system confirms the change.
+  input.checked = !!props.biometric?.saved;
+  settingsError.value = false;
+  emit('update:biometric', enabled);
+}
+async function openSettings() {
+  settingsError.value = false;
+  try { await openBiometricSettings?.(); }
+  catch { settingsError.value = true; }
+}
+
 function updateHideIncome(event: Event) {
   emit('update:hideIncome', (event.target as HTMLInputElement).checked);
 }
@@ -58,6 +89,7 @@ function updateHideIncome(event: Event) {
 .setting-title { font-size: 15px; font-weight: 600; }
 .setting-description, .setting-note { color: #74816d; font-size: 12px; line-height: 1.7; }
 .setting-note { margin: 12px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.biometric-feedback { display: grid; gap: 10px; scroll-margin-bottom: calc(85px + env(safe-area-inset-bottom)); }
 .switch-control { position: relative; display: inline-flex; flex: 0 0 48px; width: 48px; height: 32px; align-items: center; }
 .switch-control input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch-track { display: block; width: 48px; height: 28px; border-radius: 18px; background: #c9d0c2; transition: background-color .15s; }
