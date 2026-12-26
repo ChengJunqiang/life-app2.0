@@ -10,10 +10,18 @@ function readMode(html) {
 // Vite's default "production" build still uses DEV settings in Life.
 function nativeApp(root = path.resolve(__dirname, '..'), env = process.env) {
   const index = path.join(root, 'dist/index.html');
-  const mode = env.LIFE_LIVE_MODE || (fs.existsSync(index) && readMode(fs.readFileSync(index, 'utf8'))) || env.LIFE_APP_ENV;
-  return mode === 'prod'
+  const html = !env.LIFE_LIVE_MODE && fs.existsSync(index) ? fs.readFileSync(index, 'utf8') : '';
+  const mode = env.LIFE_LIVE_MODE || readMode(html) || env.LIFE_APP_ENV;
+  const app = mode === 'prod'
     ? { appId: 'com.life.mobile', appName: 'Life' }
     : { appId: 'com.life.mobile.dev', appName: 'Life Dev' };
+  // Only allow a mixed-content WebView for the matching, path-restricted cloud policy.
+  const policy = html.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="(connect-src [^"]+)"/i)?.[1];
+  const apiPath = mode === 'prod' ? '/life/' : '/life-api-test/life/';
+  if (policy?.replace(/&#39;/g, "'") === `connect-src 'self' http://123.56.173.230${apiPath}`) {
+    return { ...app, android: { allowMixedContent: true } };
+  }
+  return app;
 }
 
 module.exports = { nativeApp, readMode };

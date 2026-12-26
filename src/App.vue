@@ -71,15 +71,17 @@ import { canAnalyzeExpenses } from './services/expenseAnalysis';
 import { biometricState, createBiometricController } from './services/biometrics';
 import { nativeBiometrics } from './services/biometricNative';
 import { readHideIncomePreference, saveHideIncomePreference } from './services/preferences';
-import { resolveServerConfig } from './config/server';
+import { resolveAppServer, resolveServerConfig } from './config/server';
 import type { AppSession } from './types';
 
 // Business data stays in memory. Only an opted-in native vault can restore a token.
 const session = shallowRef<AppSession | null>(null);
 const api = shallowRef<LifeApi | null>(null);
 const isProd = import.meta.env.MODE === 'prod';
-const configuredApi = isProd ? import.meta.env.VITE_PROD_API_BASE_URL : import.meta.env.VITE_API_BASE_URL;
-const serverUrl = ref(resolveServerConfig(configuredApi, import.meta.env.DEV).serverUrl);
+const serverUrl = ref(resolveAppServer(import.meta.env.MODE, {
+  VITE_API_BASE_URL: import.meta.env.VITE_API_BASE_URL,
+  VITE_PROD_API_BASE_URL: import.meta.env.VITE_PROD_API_BASE_URL,
+}, import.meta.env.DEV).serverUrl);
 const sessionGeneration = ref(0);
 const loginNotice = ref('');
 const activeTab = ref<'items' | 'statistics' | 'analysis' | 'settings'>('items');
