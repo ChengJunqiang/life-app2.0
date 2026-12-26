@@ -7,6 +7,8 @@ def lifeApp = capacitorConfig.isFile()
     : [appId: 'com.life.mobile.dev', appName: 'Life Dev']
 // Keep the icon aligned with the same identity during builds and live reload.
 def useProdLauncherIcon = lifeApp.appId == 'com.life.mobile'
+// Android 6 cannot enforce a per-host cleartext exception.
+def appMinSdk = lifeApp.android?.allowMixedContent ? Math.max(24, rootProject.ext.minSdkVersion) : rootProject.ext.minSdkVersion
 
 android {
     namespace "com.life.mobile"
@@ -16,7 +18,7 @@ android {
         resValue "string", "app_name", lifeApp.appName
         resValue "string", "package_name", lifeApp.appId
         resValue "string", "custom_url_scheme", lifeApp.appId
-        minSdkVersion rootProject.ext.minSdkVersion
+        minSdkVersion appMinSdk
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 3
         versionName "1.1"
