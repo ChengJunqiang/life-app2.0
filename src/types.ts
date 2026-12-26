@@ -44,6 +44,7 @@ export interface DictionaryOption {
 export interface ItemFilters {
   page: number;
   limit: number;
+  createId?: number;
   item?: string;
   type?: ItemKind | '';
   itemType?: string;
