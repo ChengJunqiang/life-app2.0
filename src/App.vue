@@ -14,7 +14,7 @@
 
     <p v-if="!online" class="offline-banner" role="status">当前无网络，请保留表单，联网后重试。</p>
 
-    <main v-if="session && api" :key="sessionGeneration" class="app-content">
+    <main v-if="session && api" :key="`session-${sessionGeneration}`" class="app-content">
       <p v-if="bio.notice && !bio.offer && activeTab !== 'settings'" class="notice" role="status">{{ bio.notice }}</p>
       <p v-if="!canUseItems" class="notice" role="alert">当前账号没有财务管理权限，请联系管理员授权后重新登录。</p>
       <template v-else>
@@ -28,7 +28,7 @@
         @refresh-biometric="biometrics?.refreshAvailability()" />
       </template>
     </main>
-    <main v-else class="login-content">
+    <main v-else key="login" class="login-content">
       <LoginView :server-url="serverUrl" :notice="bio.notice || loginNotice" :busy="bio.busy"
         :quick-login="bio.saved ? bio.label : ''" @unlock="biometrics?.restore()" @logged-in="passwordLogin" />
     </main>
