@@ -12,6 +12,7 @@ iPhone / Android App ── HTTP / HTTPS ── life-api ── MySQL
 - 密码登录、原生 App 生物识别快捷登录、后台锁定、退出和登录过期处理。
 - 云端新增记账、账目明细、筛选、分页、查看、修改和删除。
 - 年度/月度收入支出、结余、12 个月趋势和月度支出分类。
+- 有财务明细权限的普通用户可在底部「分析」查看个人支出报告，按分类、支付方式或交易项目查看去向，按日、周或月查看趋势。点按排行或柱形可查看对应明细。
 - 分类和支付方式读取服务端数据字典，统计沿用 Web 版的接口与口径。
 
 登录后可在底部“设置”中切换“隐藏收入”，首次使用默认开启，并按账号在本机记住选择。隐藏期间不展示收入明细、收入合计、收入趋势及相关结余；账目页默认查询支出，仍可筛选转入、转出。关闭后恢复全部类型及收入查看、录入。
@@ -31,13 +32,20 @@ iPhone / Android App ── HTTP / HTTPS ── life-api ── MySQL
 - 本机已录入且符合要求的生物特征都可以通过验证。每个环境和服务地址仅保存最近一次授权的账号凭证。Web 存储仅记录偏好及待清理标志。原生桥接日志已禁用。
 - 冷启动或进入后台满 5 分钟，系统验证通过后会请求 `GET /life/auth/info`，确认令牌、账号和最新权限。后台锁定保留内存中的草稿。取消或网络失败时可以重试，退出改用密码会清除草稿。
 - 当前服务端会话从密码登录起有效 12 小时，快捷登录不会续期。会话失效、凭证失效、切换账号、退出或关闭快捷登录时清除原凭证。再次密码登录时，已经同意开启的账号仍须通过系统验证，才能保存新的登录凭证。
-- HTTP 明文连接仍有泄露密码和令牌的风险。原生网络限制保持不变，Android 针对临时 HTTP 地址的例外仅在调试包启用。
+- 当前云端 API 使用 HTTP。密码、令牌和账目可能被截获或篡改，生物识别只保护本机凭证。部署 HTTPS 网关后，请切换到 HTTPS。
 
 真机回归时，分别验证首次同意和拒绝、冷启动、取消与重试、后台未满和已满 5 分钟、断网、修改生物特征、会话过期、关闭开关及退出后重启。确认应用切换器不显示账目，锁定期间无法操作已打开的编辑表单。
 
 ## 默认 API 与开发覆盖
 
-App 默认连接阿里云 `life_dev` API：`http://123.56.173.230`。登录页面无需填写服务地址。
+App 按 Vite 模式选择 API，登录页面无需填写地址。只在需要覆盖默认值时设置对应变量。
+
+| 环境 | 选择方式 | 默认基础地址 | 覆盖变量 |
+| --- | --- | --- | --- |
+| DEV | 默认，或 `LIFE_APP_ENV=dev` | `http://123.56.173.230/life-api-test` | `VITE_API_BASE_URL` |
+| PROD | `LIFE_APP_ENV=prod` 或 `--mode prod` | `http://123.56.173.230` | `VITE_PROD_API_BASE_URL` |
+
+DEV 登录请求走 `/life-api-test/life/auth/login`，PROD 走 `/life/auth/login`。两者共用一个 IP。旧的 `.env.local` 或打包脚本如果把 `VITE_API_BASE_URL` 设为裸 IP，请删掉该覆盖。Vite 会拒绝与所选环境不匹配的阿里云路径。
 
 使用 Node 20 或更新版本，在此目录安装依赖：
 
@@ -45,7 +53,7 @@ App 默认连接阿里云 `life_dev` API：`http://123.56.173.230`。登录页�
 npm ci
 ```
 
-开发环境或后续 HTTPS 地址可以通过构建变量覆盖。需要覆盖时再创建 `.env.local`，例如连接本机 API：
+本地热重载可在 `.env.development.local` 中指定本机 API，避免开发地址进入安装包。
 
 ```dotenv
 VITE_API_BASE_URL=http://127.0.0.1:3081
@@ -53,7 +61,7 @@ VITE_API_BASE_URL=http://127.0.0.1:3081
 
 配置的是 API 服务的基础地址，**不要追加 `/life`**，客户端会自行追加各业务路径。如果 HTTPS 反向代理统一使用路径前缀，可填写 `https://example.com/api`，使后端业务路径成为 `/api/life/...`。不要填写 MySQL 连接地址、数据库账号或密码。Vite 环境变量会进入前端资源，不能存放秘密。
 
-修改环境文件后需要重启开发服务；已打包 App 的环境地址需要重新打包后才会更新。除当前明确配置的阿里云 HTTP 来源外，发布构建仅接受 HTTPS 服务地址。
+修改环境文件后需要重启开发服务。已有安装包需要重新构建并同步原生资源。除上述阿里云地址外，打包时只接受 HTTPS 服务地址。
 
 开发构建还允许 `localhost`、`127.0.0.1`、`::1` 和 Android 模拟器宿主 `10.0.2.2` 的 HTTP API。iOS 模拟器可用 `http://127.0.0.1:3081`；真机的 `localhost` 指手机本身，开发覆盖应使用可访问的 HTTPS 地址。原生 ATS、Android 明文流量和 WebView 策略独立生效；客户端策略不会允许任意 HTTP 或关闭证书验证。
 
@@ -71,7 +79,7 @@ Web 开发地址默认为 `http://localhost:5174`。也可以从上一级目录�
 
 ## PROD 皮肤与 API
 
-普通运行和打包默认使用测试配色。正式环境使用「松绿工作台」配色。在 `.env.prod.local` 中配置实际的 `VITE_PROD_API_BASE_URL`，然后在 App 目录运行对应命令。
+普通运行和打包默认使用测试配色。正式环境使用「松绿工作台」配色。PROD 单独读取 `.env.prod.local` 或命令行中的 `VITE_PROD_API_BASE_URL`，不会继承 DEV 的覆盖。
 
 ```bash
 LIFE_APP_ENV=prod npm run web           # 浏览器运行
@@ -92,7 +100,9 @@ DEV 和 PROD 可以在同一台手机上同时安装。首次安装独立 DEV �
 | DEV | Life Dev | `com.life.mobile.dev` |
 | PROD | Life | `com.life.mobile` |
 
-`capacitor.config.ts` 按同步的 `dist/` 资源选择名称和应用标识，热重载时按正在运行的 Vite 环境选择。切换环境后，请重新同步对应平台再打包。只有 `prod` 模式使用正式版标识，Vite 默认的 `production` 模式仍使用 DEV 标识。API 地址由各环境的构建配置单独决定。iOS 真机签名需覆盖对应的 Bundle ID。
+`capacitor.config.ts` 按同步的 `dist/` 资源选择名称和应用标识，热重载时按正在运行的 Vite 环境选择。切换环境后，请重新同步对应平台再打包。只有 `prod` 模式使用正式版标识和 API，Vite 默认的 `production` 模式仍使用 DEV。iOS 真机签名需覆盖对应的 Bundle ID。
+
+Android Debug 和 Release 都只允许向 `123.56.173.230` 发出 HTTP 请求。使用默认云端地址时，打包页面的 `connect-src` 只允许应用自身和所选环境的 API 路径。Capacitor 根据同步的页面策略启用混合内容，HTTPS 配置无需此例外。按主机限制明文连接需要 Android 7.0（API 24）或以上，使用 HTTPS 的安装包仍支持 API 23。
 
 发布配置不依赖电脑开发服务器。iOS 和 Android 工程源码都应纳入 Git，Pods、Gradle 输出、复制的 Web 资源、个人签名和本机 SDK 路径由 `.gitignore` 排除。
 
@@ -116,7 +126,7 @@ npm run cap:ios
 npm run cap:android
 ```
 
-`cap:sync` 包含 Web 构建和 Capacitor 同步。随后在 Xcode / Android Studio 中运行、签名或打包。iOS 使用 Xcode 和 CocoaPods，当前工程最低 iOS 15.4（账目表单使用 WebView 原生支持的 HTML 对话框）；Android 使用 Android Studio、JDK 21 和 Android SDK 35，最低 Android API 23。签名证书、Apple Team、Android keystore 等由本机工具链配置，不写入仓库。
+`cap:sync` 包含 Web 构建和 Capacitor 同步。随后在 Xcode / Android Studio 中运行、签名或打包。iOS 使用 Xcode 和 CocoaPods，当前工程最低 iOS 15.4（账目表单使用 WebView 原生支持的 HTML 对话框）。Android 使用 Android Studio、JDK 21 和 Android SDK 35。签名证书、Apple Team、Android keystore 等由本机工具链配置，不写入仓库。
 
 开发时启动模拟器并使用热重载（也会进行原生编译）：
 

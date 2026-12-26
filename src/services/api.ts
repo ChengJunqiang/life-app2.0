@@ -204,8 +204,17 @@ export function createLifeApi(options: ApiOptions) {
     async logout() { await write('/auth/logout', 'POST', {}); },
     async listItems(filters: ItemFilters): Promise<ItemList> {
       const result = await request(withQuery('/items/query', { ...filters }));
+      const rows = array(result.data);
+      // Personal reports must not interpret missing totals, amounts or types as zero.
+      if (filters.createId !== undefined) {
+        const decimal = (value: unknown) => /^\d+(\.\d+)?$/.test(String(value));
+        if (Number(result.status) !== 200 || !/^\d+$/.test(String(result.count)) || !decimal(result.sum) ||
+            rows.some(value => !decimal(object(value).money) || !/^\d+$/.test(String(object(value).type)))) {
+          throw new ApiError('支出明细或汇总不完整，请重新加载。');
+        }
+      }
       return {
-        items: array(result.data).map(mapItem), count: amount(result.count),
+        items: rows.map(mapItem), count: amount(result.count),
         expense: amount(result.sum), income: amount(result.sumIncome),
         transferOut: amount(result.sumTransferOut), transferIn: amount(result.sumTransferIn),
       };

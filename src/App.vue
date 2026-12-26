@@ -21,6 +21,8 @@
       <p v-if="session.user.isAdmin === 0" class="scope-note">管理员视图 · 明细与统计包含全部用户的数据，与 Web 版范围一致。</p>
       <ItemsView v-show="activeTab === 'items'" :api="api" :revision="0" :hide-income="hideIncome" @saved="revision += 1" />
       <StatisticsView v-if="statisticsVisited" v-show="activeTab === 'statistics'" :api="api" :revision="revision" :hide-income="hideIncome" />
+      <ExpenseAnalysisView v-if="canAnalyze" v-show="activeTab === 'analysis'" :api="api" :user-id="session.user.id"
+        :active="activeTab === 'analysis' && !bio.locked" @open-items="activeTab = 'items'" />
       <SettingsView v-if="activeTab === 'settings'" :hide-income="hideIncome" :save-notice="preferenceSaveNotice"
         :biometric="nativeBiometrics ? bio : undefined" @update:hide-income="setHideIncome" @update:biometric="setBiometric"
         @refresh-biometric="biometrics?.refreshAvailability()" />
@@ -40,6 +42,10 @@
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7M3 21h18"/></svg>
         <span>统计</span>
       </button>
+      <button v-if="canAnalyze" type="button" :class="{ active: activeTab === 'analysis' }" :aria-current="activeTab === 'analysis' ? 'page' : undefined" @click="activeTab = 'analysis'">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 3.2a9 9 0 1 0 10.8 10.8H10z"/><path d="M14 3a8 8 0 0 1 7 7h-7z"/></svg>
+        <span>分析</span>
+      </button>
       <button type="button" :class="{ active: activeTab === 'settings' }" :aria-current="activeTab === 'settings' ? 'page' : undefined" @click="activeTab = 'settings'">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
         <span>设置</span>
@@ -52,35 +58,46 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import type { PluginListenerHandle } from '@capacitor/core';
 import BiometricDialog from './components/BiometricDialog.vue';
 import LoginView from './views/LoginView.vue';
 import ItemsView from './views/ItemsView.vue';
 import StatisticsView from './views/StatisticsView.vue';
+import ExpenseAnalysisView from './views/ExpenseAnalysisView.vue';
 import SettingsView from './views/SettingsView.vue';
 import { createLifeApi, normalizeServerUrl, type LifeApi } from './services/api';
+import { canAnalyzeExpenses } from './services/expenseAnalysis';
 import { biometricState, createBiometricController } from './services/biometrics';
 import { nativeBiometrics } from './services/biometricNative';
 import { readHideIncomePreference, saveHideIncomePreference } from './services/preferences';
-import { resolveServerConfig } from './config/server';
+import { resolveAppServer, resolveServerConfig } from './config/server';
 import type { AppSession } from './types';
 
 // Business data stays in memory. Only an opted-in native vault can restore a token.
 const session = shallowRef<AppSession | null>(null);
 const api = shallowRef<LifeApi | null>(null);
 const isProd = import.meta.env.MODE === 'prod';
-const configuredApi = isProd ? import.meta.env.VITE_PROD_API_BASE_URL : import.meta.env.VITE_API_BASE_URL;
-const serverUrl = ref(resolveServerConfig(configuredApi, import.meta.env.DEV).serverUrl);
+const serverUrl = ref(resolveAppServer(import.meta.env.MODE, {
+  VITE_API_BASE_URL: import.meta.env.VITE_API_BASE_URL,
+  VITE_PROD_API_BASE_URL: import.meta.env.VITE_PROD_API_BASE_URL,
+}, import.meta.env.DEV).serverUrl);
 const sessionGeneration = ref(0);
 const loginNotice = ref('');
-const activeTab = ref<'items' | 'statistics' | 'settings'>('items');
+const activeTab = ref<'items' | 'statistics' | 'analysis' | 'settings'>('items');
 const hideIncome = ref(true);
 const preferenceSaveNotice = ref('');
 const statisticsVisited = ref(false);
 const revision = ref(0);
 const online = ref(navigator.onLine);
 const canUseItems = computed(() => session.value?.user.isAdmin === 0 || session.value?.user.menuPermissions?.includes('item') === true);
+const canAnalyze = computed(() => !!session.value && canAnalyzeExpenses(session.value.user));
+watch(canAnalyze, allowed => {
+  if (!allowed && activeTab.value === 'analysis') activeTab.value = 'items';
+});
+watch(activeTab, (next, previous) => {
+  if (next === 'analysis' || previous === 'analysis') window.scrollTo(0, 0);
+}, { flush: 'post' });
 const bio = reactive(biometricState());
 let biometrics: ReturnType<typeof createBiometricController> | undefined;
 let foregroundListener: PluginListenerHandle | undefined;
