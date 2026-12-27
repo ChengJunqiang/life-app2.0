@@ -40,6 +40,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, reactive, watch } from 'vue';
 import { createLifeApi } from '../services/api';
+import { nativeBiometrics } from '../services/biometricNative';
 import { createLoginController, createLoginState } from '../services/login';
 import { resolveServerConfig } from '../config/server';
 import type { AppSession } from '../types';
@@ -48,7 +49,9 @@ const props = defineProps<{ serverUrl: string; notice: string; busy: boolean; qu
 const emit = defineEmits<{ loggedIn: [session: AppSession]; unlock: [] }>();
 const form = reactive(createLoginState(props.serverUrl));
 const controller = createLoginController(form, {
-  api: serverUrl => createLifeApi(resolveServerConfig(serverUrl, import.meta.env.DEV)),
+  api: serverUrl => createLifeApi({
+    ...resolveServerConfig(serverUrl, import.meta.env.DEV), biometric: !!nativeBiometrics,
+  }),
   loggedIn: session => emit('loggedIn', session),
 });
 watch(() => [form.serverUrl, form.username], controller.identityChanged, { flush: 'sync' });

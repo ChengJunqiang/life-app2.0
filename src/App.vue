@@ -14,7 +14,7 @@
 
     <p v-if="!online" class="offline-banner" role="status">当前无网络，请保留表单，联网后重试。</p>
 
-    <main v-if="session && api" :key="sessionGeneration" class="app-content">
+    <main v-if="session && api" :key="`session-${sessionGeneration}`" class="app-content">
       <p v-if="bio.notice && !bio.offer && activeTab !== 'settings'" class="notice" role="status">{{ bio.notice }}</p>
       <p v-if="!canUseItems" class="notice" role="alert">当前账号没有财务管理权限，请联系管理员授权后重新登录。</p>
       <template v-else>
@@ -26,7 +26,7 @@
         @refresh-biometric="biometrics?.refreshAvailability()" />
       </template>
     </main>
-    <main v-else class="login-content">
+    <main v-else key="login" class="login-content">
       <LoginView :server-url="serverUrl" :notice="bio.notice || loginNotice" :busy="bio.busy"
         :quick-login="bio.saved ? bio.label : ''" @unlock="biometrics?.restore()" @logged-in="passwordLogin" />
     </main>
@@ -63,15 +63,17 @@ import { createLifeApi, normalizeServerUrl, type LifeApi } from './services/api'
 import { biometricState, createBiometricController } from './services/biometrics';
 import { nativeBiometrics } from './services/biometricNative';
 import { readHideIncomePreference, saveHideIncomePreference } from './services/preferences';
-import { resolveServerConfig } from './config/server';
+import { resolveAppServer, resolveServerConfig } from './config/server';
 import type { AppSession } from './types';
 
-// Business data stays in memory. Only an opted-in native vault can restore a token.
+// Sessions stay in memory. A bound device can sign in again with a fresh challenge.
 const session = shallowRef<AppSession | null>(null);
 const api = shallowRef<LifeApi | null>(null);
 const isProd = import.meta.env.MODE === 'prod';
-const configuredApi = isProd ? import.meta.env.VITE_PROD_API_BASE_URL : import.meta.env.VITE_API_BASE_URL;
-const serverUrl = ref(resolveServerConfig(configuredApi, import.meta.env.DEV).serverUrl);
+const serverUrl = ref(resolveAppServer(import.meta.env.MODE, {
+  VITE_API_BASE_URL: import.meta.env.VITE_API_BASE_URL,
+  VITE_PROD_API_BASE_URL: import.meta.env.VITE_PROD_API_BASE_URL,
+}, import.meta.env.DEV).serverUrl);
 const sessionGeneration = ref(0);
 const loginNotice = ref('');
 const activeTab = ref<'items' | 'statistics' | 'settings'>('items');
@@ -96,10 +98,11 @@ async function prepareBiometrics() {
     const controller = createBiometricController(bio, {
       vault, serverUrl: address, scope: (isProd ? 'prod:' : 'dev:') + address,
       current: () => session.value,
-      checkToken: token => createLifeApi({ ...config, token }).getCurrentUser(),
+      auth: createLifeApi(config),
+      logout: token => createLifeApi({ ...config, token }).logout(),
       restored(next) {
         // Keep the editor and its unsaved draft when resuming the same session.
-        if (session.value && session.value.user.isAdmin === next.user.isAdmin) session.value = next;
+        if (session.value?.user.id === next.user.id && session.value.user.isAdmin === next.user.isAdmin) session.value = next;
         else startSession(next);
       },
       signedOut: clearSession,
@@ -149,12 +152,16 @@ function startSession(next: AppSession) {
   preferenceSaveNotice.value = '';
   serverUrl.value = next.serverUrl;
   api.value = createLifeApi({
-    ...resolveServerConfig(next.serverUrl, import.meta.env.DEV), token: next.token,
+    ...resolveServerConfig(next.serverUrl, import.meta.env.DEV),
+    // Keep this API instance (and unsaved forms) when only the token changes.
+    get token() { return sessionGeneration.value === generation ? session.value?.token : undefined; },
     onUnauthorized: () => {
       // Late responses from a previous account must not clear a newer session.
       if (session.value && sessionGeneration.value === generation) {
+        const renewal = biometrics?.sessionExpired();
+        if (renewal) return renewal;
         clearSession('登录已过期，请重新登录。');
-        void biometrics?.forget();
+        if (!bio.saved) void biometrics?.forget();
       }
     },
   });
@@ -168,11 +175,11 @@ function passwordLogin(next: AppSession) {
 }
 
 function logout() {
-  const previousApi = api.value;
+  const request = api.value?.logout();
   clearSession('已退出登录。');
   void biometrics?.forget();
   const generation = sessionGeneration.value;
-  void previousApi?.logout().catch(() => {
+  void request?.catch(() => {
     if (!session.value && sessionGeneration.value === generation) {
       loginNotice.value = '已退出本机登录。服务器暂未确认退出，原会话将按服务端规则到期。';
     }

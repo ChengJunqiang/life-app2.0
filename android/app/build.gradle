@@ -1,19 +1,27 @@
 apply plugin: 'com.android.application'
 
-// Follow the copied Web environment, including a separate build followed by cap sync.
-def bundledIndex = file('src/main/assets/public/index.html')
-def useProdLauncherIcon = bundledIndex.exists() &&
-    (bundledIndex.getText('UTF-8') =~ /<html\b[^>]*\bdata-life-mode=["']prod["']/).find()
+// Use the environment of the copied assets for both debug and release builds.
+def capacitorConfig = file('src/main/assets/capacitor.config.json')
+def lifeApp = capacitorConfig.isFile()
+    ? new groovy.json.JsonSlurper().parse(capacitorConfig)
+    : [appId: 'com.life.mobile.dev', appName: 'Life Dev']
+// Keep the icon aligned with the same identity during builds and live reload.
+def useProdLauncherIcon = lifeApp.appId == 'com.life.mobile'
+// Android 6 cannot enforce a per-host cleartext exception.
+def appMinSdk = lifeApp.android?.allowMixedContent ? Math.max(24, rootProject.ext.minSdkVersion) : rootProject.ext.minSdkVersion
 
 android {
     namespace "com.life.mobile"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.life.mobile"
-        minSdkVersion rootProject.ext.minSdkVersion
+        applicationId lifeApp.appId
+        resValue "string", "app_name", lifeApp.appName
+        resValue "string", "package_name", lifeApp.appId
+        resValue "string", "custom_url_scheme", lifeApp.appId
+        minSdkVersion appMinSdk
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.1"
+        versionCode 4
+        versionName "1.2"
         manifestPlaceholders = [
             lifeLauncherIcon: useProdLauncherIcon ? '@mipmap/ic_launcher_prod' : '@mipmap/ic_launcher',
             lifeLauncherRoundIcon: useProdLauncherIcon ? '@mipmap/ic_launcher_prod_round' : '@mipmap/ic_launcher_round'

@@ -13,6 +13,7 @@
     "typecheck": "node scripts/run-with-modern-node.cjs ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit",
     "test": "node scripts/run-with-modern-node.cjs --test tests/*.test.mjs",
     "cap:prepare": "node scripts/run-with-modern-node.cjs scripts/prepare-native.cjs",
+    "capacitor:copy:after": "node scripts/native-app.cjs",
     "cap:sync": "npm run build && node scripts/run-with-modern-node.cjs ./node_modules/@capacitor/cli/bin/capacitor sync",
     "cap:ios": "node scripts/run-with-modern-node.cjs ./node_modules/@capacitor/cli/bin/capacitor open ios",
     "cap:android": "node scripts/run-with-modern-node.cjs ./node_modules/@capacitor/cli/bin/capacitor open android"

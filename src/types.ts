@@ -11,6 +11,8 @@ export interface AppSession {
   serverUrl: string;
   token: string;
   user: ServerUser;
+  // Issued only at password login. Never persist this or pass it to the vault.
+  biometricEnrollment?: string;
 }
 
 export type ItemKind = 0 | 1 | 99 | 100;

@@ -492,3 +492,82 @@ describe('API address configuration', { concurrency: false }, () => {
     }
   });
 });
+
+describe('device sign-in', () => {
+  const biometricEnrollment = 'e'.repeat(64);
+  const token = 'a'.repeat(64);
+  const nextToken = 'b'.repeat(64);
+  const challenge = 'c'.repeat(64);
+
+  test('only native password login requests device enrollment and only registration submits it', async () => {
+    await withFetch(({ url }) => {
+      if (url.pathname.endsWith('/auth/login')) return json({ status: 200, data: true, message: token, biometricEnrollment });
+      if (url.pathname.endsWith('/auth/info')) return json({ status: 200, data: user });
+      return json({ status: 200, data: true });
+    }, async calls => {
+      const api = createLifeApi({ serverUrl, biometric: true });
+      const session = await api.login('johnson', 'example-password');
+      assert.equal(session.biometricEnrollment, biometricEnrollment);
+      assert.equal(JSON.parse(calls[0].init.body).biometric, true);
+      await api.registerBiometric(token, biometricEnrollment, 'public');
+      await api.removeBiometric(token);
+      assert.deepEqual(JSON.parse(calls[2].init.body), { publicKey: 'public', biometricEnrollment });
+      assert.equal(calls[2].headers.get('Authorization'), 'Bearer ' + token);
+      assert.equal(calls[3].headers.get('Authorization'), 'Bearer ' + token);
+      assert.equal(calls[3].init.body, '{}');
+      assert.ok(calls.every(call => !call.url.search));
+    });
+  });
+
+  test('device proof is exchanged without an old bearer, fresh permissions use the new bearer', async () => {
+    await withFetch((_, i) => json([
+      { status: 200, data: { challenge } },
+      { status: 200, message: nextToken, data: true },
+      { status: 200, data: user },
+    ][i - 1]), async calls => {
+      const api = createLifeApi({ serverUrl, token });
+      const next = await api.loginBiometric(await api.biometricChallenge(), 'public', 'proof');
+      assert.deepEqual(next, { token: nextToken, serverUrl, user });
+      assert.deepEqual(calls.map(c => c.url.pathname), ['/life/auth/biometric/challenge', '/life/auth/biometric/login', '/life/auth/info']);
+      assert.deepEqual(calls.map(c => c.headers.get('Authorization')), [null, null, 'Bearer ' + nextToken]);
+      assert.deepEqual(JSON.parse(calls[1].init.body), { challenge, publicKey: 'public', signature: 'proof' });
+    });
+  });
+
+  for (const transport of [200, 401]) {
+    test('a device revocation at HTTP ' + transport + ' is distinct from an expired session', async () => {
+      await withFetch(() => json({ status: 401, code: 'BIOMETRIC_REVOKED' }, transport), async () => {
+        const api = createLifeApi({ serverUrl });
+        await assert.rejects(api.loginBiometric(challenge, 'public', 'proof'), e => e.code === 'BIOMETRIC_REVOKED');
+      });
+    });
+  }
+
+  test('renew once and only repeat reads, never replay a ledger mutation', async () => {
+    for (const mutation of [false, true]) {
+      let current = token;
+      let prompts = 0;
+      await withFetch((_, i) => i === 1 ? json({ status: 401 }, 401) : json({ data: user }), async calls => {
+        const api = createLifeApi({ serverUrl, get token() { return current; },
+          async onUnauthorized() { prompts++; current = nextToken; } });
+        if (mutation) await assert.rejects(api.saveItem(draft), /未提交/);
+        else assert.equal((await api.getCurrentUser()).id, user.id);
+        assert.equal(prompts, 1);
+        assert.equal(calls.length, mutation ? 1 : 2);
+        if (!mutation) assert.equal(calls[1].headers.get('Authorization'), 'Bearer ' + nextToken);
+      });
+    }
+  });
+
+  test('repeated unauthorized reads cannot cause an authentication loop', async () => {
+    let current = token;
+    let prompts = 0;
+    await withFetch(() => json({ status: 401 }), async calls => {
+      const api = createLifeApi({ serverUrl, get token() { return current; },
+        async onUnauthorized() { prompts++; current = nextToken; } });
+      await assert.rejects(api.getCurrentUser(), e => e.status === 401);
+      assert.equal(prompts, 1);
+      assert.equal(calls.length, 2);
+    });
+  });
+});

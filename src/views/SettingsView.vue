@@ -24,7 +24,7 @@
         <span class="setting-copy">
           <span class="setting-title">{{ biometric.label }}快捷登录</span>
           <span id="biometric-description" class="setting-description">
-            {{ biometric.available || biometric.saved ? '重新打开 App 或在后台停留 5 分钟后，需要验证身份。登录过期后需重新输入密码。'
+            {{ biometric.available || biometric.saved ? '重新打开 App、在后台停留满 5 分钟或登录过期时，可用生物识别继续。修改密码或连续 90 天未使用快捷登录后，需重新绑定。'
               : biometric.notice ? '点击开关可重新检测生物识别。' : unavailableMessage(biometric.reason) }}
           </span>
         </span>
