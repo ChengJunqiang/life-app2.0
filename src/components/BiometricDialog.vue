@@ -9,10 +9,10 @@
     </div>
     <h2 id="biometric-title">{{ biometric.locked ? 'Life 已锁定' : '开启' + biometric.label + '快捷登录？' }}</h2>
     <p id="biometric-dialog-description">
-      {{ biometric.locked ? '已在后台停留至少 5 分钟，请验证身份后继续。' :
-        '仅在本机安全保存登录凭证，不保存密码。重新打开 App 或在后台停留 5 分钟后，需要验证身份。' }}
+      {{ biometric.locked ? '请验证身份后继续使用 Life。' :
+        '开启后，可用本机生物识别重新登录，无需每天输入密码。Life 不保存密码。' }}
     </p>
-    <p v-if="!biometric.locked">本机已录入且符合安全要求的生物特征均可用于验证。登录有效期为 12 小时。</p>
+    <p v-if="!biometric.locked">本机已录入且符合安全要求的生物特征均可用于验证。修改密码或连续 90 天未使用快捷登录后，需重新绑定。</p>
     <p v-if="biometric.notice" class="notice" role="status">{{ biometric.notice }}</p>
     <button type="button" class="button button-primary" :disabled="biometric.busy" @click="emit('confirm')">
       {{ biometric.busy ? '正在验证…' : biometric.locked ? '使用' + biometric.label + '解锁' : '开启快捷登录' }}

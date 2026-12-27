@@ -17,7 +17,9 @@ export class ApiError extends Error {
     this.status = status;
     this.uncertain = uncertain;
     this.captchaRequired = metadata.captchaRequired === true;
-    this.code = metadata.code === 'CAPTCHA_REQUIRED' || metadata.code === 'CAPTCHA_INVALID' ? metadata.code : '';
+    this.code = typeof metadata.code === 'string' && [
+      'CAPTCHA_REQUIRED', 'CAPTCHA_INVALID', 'BIOMETRIC_REVOKED', 'BIOMETRIC_PROOF_INVALID', 'BIOMETRIC_ENROLLMENT_REQUIRED',
+    ].includes(metadata.code) ? metadata.code : '';
   }
 }
 
@@ -30,9 +32,10 @@ export interface CaptchaAnswer { captchaId: string; captchaCode: string }
 interface ApiOptions {
   serverUrl: string;
   token?: string;
+  biometric?: boolean;
   allowHttp?: boolean;
   timeoutMs?: number;
-  onUnauthorized?: () => void;
+  onUnauthorized?: () => void | Promise<void>;
 }
 
 type JsonBody = Record<string, unknown>;
@@ -107,9 +110,37 @@ function withQuery(path: string, params: Record<string, unknown>) {
 
 export function createLifeApi(options: ApiOptions) {
   const serverUrl = normalizeServerUrl(options.serverUrl, options.allowHttp);
-  const token = options.token || '';
 
-  async function request(path: string, init: RequestInit = {}, bearerToken = token): Promise<JsonBody> {
+  async function request(path: string, init: RequestInit = {}, bearerToken = options.token || ''): Promise<JsonBody> {
+    try {
+      return await send(path, init, bearerToken);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401 || !bearerToken || !options.onUnauthorized) throw error;
+      if (bearerToken === options.token) {
+        const renewal = options.onUnauthorized();
+        if (!renewal) throw error;
+        await renewal;
+      }
+      // A delayed 401 may already have been handled by another request. Only
+      // retry reads, once, and only within the same account's API instance.
+      const next = options.token;
+      if (next && next !== bearerToken) {
+        if (!init.method || init.method === 'GET') {
+          try { return await send(path, init, next); }
+          catch (retryError) {
+            if (retryError instanceof ApiError && retryError.status === 401) {
+              throw new ApiError('暂时无法确认登录状态，请稍后重试。', 401);
+            }
+            throw retryError;
+          }
+        }
+        throw new ApiError('登录已更新，本次操作未提交，请确认后重试。', 401);
+      }
+      throw new ApiError('本次操作未完成，请确认后重试。', 401);
+    }
+  }
+
+  async function send(path: string, init: RequestInit, bearerToken: string): Promise<JsonBody> {
     const mutation = path.startsWith('/items/') && !!init.method && init.method !== 'GET';
     const headers = new Headers(init.headers);
     headers.set('Accept', 'application/json');
@@ -120,7 +151,6 @@ export function createLifeApi(options: ApiOptions) {
     try {
       const response = await fetch(`${serverUrl}/life${path}`, { ...init, headers, signal: controller.signal });
       if (!response.ok) {
-        if (response.status === 401 && bearerToken) options.onUnauthorized?.();
         const uncertain = mutation && response.status >= 500;
         let reason = '';
         let metadata: ErrorMetadata = {};
@@ -150,7 +180,6 @@ export function createLifeApi(options: ApiOptions) {
       // Existing life-api reports application errors in JSON, often with HTTP 200.
       if (body.status !== undefined && Number(body.status) !== 200) {
         const status = Number(body.status);
-        if (status === 401 && bearerToken) options.onUnauthorized?.();
         const uncertain = mutation && status >= 500;
         throw new ApiError(
           status === 401 ? (bearerToken ? '登录已过期，请重新登录。' : '用户名或密码错误。')
@@ -190,12 +219,44 @@ export function createLifeApi(options: ApiOptions) {
     },
     async login(username: string, password: string, captcha?: CaptchaAnswer): Promise<AppSession> {
       const result = await request('/auth/login', {
-        method: 'POST', body: JSON.stringify({ username, password, ...(captcha ? {
+        method: 'POST', body: JSON.stringify({ username, password, ...(options.biometric ? { biometric: true } : {}), ...(captcha ? {
           captchaId: captcha.captchaId, captchaCode: captcha.captchaCode,
         } : {}) }),
       }, '');
       if (result.data !== true || typeof result.message !== 'string' || !result.message) {
         throw new ApiError(result.data === false ? '用户名或密码错误。' : '登录响应格式不正确。', result.data === false ? 401 : 0, false, result);
+      }
+      const info = await request('/auth/info', { cache: 'no-store' }, result.message);
+      const session: AppSession = { serverUrl, token: result.message, user: mapUser(info.data) };
+      if (options.biometric && typeof result.biometricEnrollment === 'string' && /^[a-f0-9]{64}$/.test(result.biometricEnrollment)) {
+        session.biometricEnrollment = result.biometricEnrollment;
+      }
+      return session;
+    },
+    async registerBiometric(token: string, biometricEnrollment: string, publicKey: string) {
+      const result = await request('/auth/biometric/register', {
+        method: 'POST', body: JSON.stringify({ biometricEnrollment, publicKey }),
+      }, token);
+      if (result.status !== 200 || result.data !== true) throw new ApiError('未能确认设备绑定，请重试。');
+    },
+    async removeBiometric(token: string) {
+      const result = await request('/auth/biometric/remove', { method: 'POST', body: '{}' }, token);
+      if (result.status !== 200 || result.data !== true) throw new ApiError('未能确认设备解绑，请重试。');
+    },
+    async biometricChallenge() {
+      const result = await request('/auth/biometric/challenge', { method: 'POST', body: '{}' }, '');
+      const { challenge } = object(result.data);
+      if (result.status !== 200 || typeof challenge !== 'string' || !/^[a-f0-9]{64}$/.test(challenge)) {
+        throw new ApiError('未能获取生物识别验证请求，请重试。');
+      }
+      return challenge;
+    },
+    async loginBiometric(challenge: string, publicKey: string, signature: string): Promise<AppSession> {
+      const result = await request('/auth/biometric/login', {
+        method: 'POST', body: JSON.stringify({ challenge, publicKey, signature }),
+      }, '');
+      if (result.status !== 200 || result.data !== true || typeof result.message !== 'string' || !/^[a-f0-9]{64}$/.test(result.message)) {
+        throw new ApiError('生物识别登录响应不完整，请重试。');
       }
       const info = await request('/auth/info', { cache: 'no-store' }, result.message);
       return { serverUrl, token: result.message, user: mapUser(info.data) };
