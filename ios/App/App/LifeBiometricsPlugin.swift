@@ -1,4 +1,5 @@
 import Capacitor
+import CryptoKit
 import LocalAuthentication
 import Security
 import UIKit
@@ -18,6 +19,13 @@ final class LifeBiometricsPlugin: CAPPlugin, CAPBridgedPlugin {
     // Keep blocking Keychain work off the UI thread. Only this queue owns pending.
     private let queue = DispatchQueue(label: "com.life.mobile.biometric-session")
     private var pending: (scope: String, context: LAContext, call: CAPPluginCall)?
+
+    // On device the representation is a Secure Enclave handle, never the private key.
+    // Keep the old Keychain slot so logout also removes pre-upgrade token records.
+    private struct Credential: Codable {
+        let userId: String
+        let signingKey: Data
+    }
 
     private func withScope(_ call: CAPPluginCall, perform: @escaping (String) -> Void) {
         guard let scope = call.getString("scope"), !scope.isEmpty else {
@@ -89,27 +97,41 @@ final class LifeBiometricsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func save(_ call: CAPPluginCall) {
-        guard let token = call.getString("token"), token.utf8.count == 64, token.allSatisfy({ $0.isHexDigit }),
-              let userId = call.getString("userId"), let id = Int64(userId), id > 0,
-              let data = try? JSONEncoder().encode(["token": token, "userId": userId]) else {
-            return call.reject("Invalid session", "FAILED")
+        guard let userId = call.getString("userId"), let id = Int64(userId), id > 0, String(id) == userId else {
+            return call.reject("Invalid account", "FAILED")
         }
         authenticate(call, reason: "确认开启快速登录") { scope, context in
+            #if targetEnvironment(simulator)
+            let key = P256.Signing.PrivateKey()
+            let credential = Credential(userId: userId, signingKey: key.rawRepresentation)
+            #else
+            guard let keyACL = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                                                              [.privateKeyUsage, .biometryCurrentSet], nil),
+                  let key = try? SecureEnclave.P256.Signing.PrivateKey(accessControl: keyACL, authenticationContext: context) else {
+                return call.reject("Could not create device key", "UNAVAILABLE")
+            }
+            let credential = Credential(userId: userId, signingKey: key.dataRepresentation)
+            #endif
             guard let acl = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
                                                           .biometryCurrentSet, nil),
+                  let data = try? JSONEncoder().encode(credential),
                   self.deleteItem(scope) else { return call.reject("Keychain unavailable", "FAILED") }
             var item = self.query(scope)
             item[kSecAttrAccessControl as String] = acl
             item[kSecUseAuthenticationContext as String] = context
             item[kSecValueData as String] = data
             guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
-                return call.reject("Could not save session", "FAILED")
+                return call.reject("Could not save device key", "FAILED")
             }
-            call.resolve()
+            call.resolve(["publicKey": key.publicKey.x963Representation.base64EncodedString()])
         }
     }
 
     @objc func read(_ call: CAPPluginCall) {
+        guard let challenge = call.getString("challenge"), challenge.utf8.count == 64,
+              challenge.allSatisfy({ $0.isASCII && $0.isHexDigit && !$0.isUppercase }) else {
+            return call.reject("Invalid login challenge", "FAILED")
+        }
         authenticate(call, reason: "验证身份以继续使用账目") { scope, context in
             var request = self.query(scope)
             request[kSecUseAuthenticationContext as String] = context
@@ -117,14 +139,29 @@ final class LifeBiometricsPlugin: CAPPlugin, CAPBridgedPlugin {
             var data: CFTypeRef?
             let result = SecItemCopyMatching(request as CFDictionary, &data)
             if result == errSecItemNotFound || result == errSecAuthFailed {
-                return call.reject("Session invalidated", "INVALIDATED")
+                return call.reject("Device key invalidated", "INVALIDATED")
             }
             guard result == errSecSuccess else { return call.reject("Keychain unavailable", "UNAVAILABLE") }
-            guard let bytes = data as? Data, let session = try? JSONDecoder().decode([String: String].self, from: bytes),
-                  let token = session["token"], let userId = session["userId"] else {
-                return call.reject("Invalid session", "INVALIDATED")
+            guard let bytes = data as? Data, let credential = try? JSONDecoder().decode(Credential.self, from: bytes) else {
+                // Old token-only records require one password login to register a device key.
+                return call.reject("Device registration required", "INVALIDATED")
             }
-            call.resolve(["token": token, "userId": userId])
+            #if targetEnvironment(simulator)
+            let key = try? P256.Signing.PrivateKey(rawRepresentation: credential.signingKey)
+            #else
+            let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: credential.signingKey,
+                                                                authenticationContext: context)
+            #endif
+            guard let key = key else { return call.reject("Invalid device key", "INVALIDATED") }
+            let message = Data(("life-biometric-login-v1:" + challenge).utf8)
+            guard let signature = try? key.signature(for: message) else {
+                return call.reject("Could not sign login challenge", "UNAVAILABLE")
+            }
+            call.resolve([
+                "userId": credential.userId,
+                "publicKey": key.publicKey.x963Representation.base64EncodedString(),
+                "signature": signature.derRepresentation.base64EncodedString()
+            ])
         }
     }
 
@@ -143,7 +180,7 @@ final class LifeBiometricsPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func remove(_ call: CAPPluginCall) {
         withScope(call) { scope in
             if self.pending?.scope == scope { self.cancelPrompt() }
-            guard self.deleteItem(scope) else { return call.reject("Could not remove session", "FAILED") }
+            guard self.deleteItem(scope) else { return call.reject("Could not remove device key", "FAILED") }
             call.resolve()
         }
     }

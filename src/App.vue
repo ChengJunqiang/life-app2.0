@@ -74,7 +74,7 @@ import { readHideIncomePreference, saveHideIncomePreference } from './services/p
 import { resolveAppServer, resolveServerConfig } from './config/server';
 import type { AppSession } from './types';
 
-// Business data stays in memory. Only an opted-in native vault can restore a token.
+// Sessions stay in memory. A bound device can sign in again with a fresh challenge.
 const session = shallowRef<AppSession | null>(null);
 const api = shallowRef<LifeApi | null>(null);
 const isProd = import.meta.env.MODE === 'prod';
@@ -113,10 +113,11 @@ async function prepareBiometrics() {
     const controller = createBiometricController(bio, {
       vault, serverUrl: address, scope: (isProd ? 'prod:' : 'dev:') + address,
       current: () => session.value,
-      checkToken: token => createLifeApi({ ...config, token }).getCurrentUser(),
+      auth: createLifeApi(config),
+      logout: token => createLifeApi({ ...config, token }).logout(),
       restored(next) {
         // Keep the editor and its unsaved draft when resuming the same session.
-        if (session.value && session.value.user.isAdmin === next.user.isAdmin) session.value = next;
+        if (session.value?.user.id === next.user.id && session.value.user.isAdmin === next.user.isAdmin) session.value = next;
         else startSession(next);
       },
       signedOut: clearSession,
@@ -166,12 +167,16 @@ function startSession(next: AppSession) {
   preferenceSaveNotice.value = '';
   serverUrl.value = next.serverUrl;
   api.value = createLifeApi({
-    ...resolveServerConfig(next.serverUrl, import.meta.env.DEV), token: next.token,
+    ...resolveServerConfig(next.serverUrl, import.meta.env.DEV),
+    // Keep this API instance (and unsaved forms) when only the token changes.
+    get token() { return sessionGeneration.value === generation ? session.value?.token : undefined; },
     onUnauthorized: () => {
       // Late responses from a previous account must not clear a newer session.
       if (session.value && sessionGeneration.value === generation) {
+        const renewal = biometrics?.sessionExpired();
+        if (renewal) return renewal;
         clearSession('登录已过期，请重新登录。');
-        void biometrics?.forget();
+        if (!bio.saved) void biometrics?.forget();
       }
     },
   });
@@ -185,11 +190,11 @@ function passwordLogin(next: AppSession) {
 }
 
 function logout() {
-  const previousApi = api.value;
+  const request = api.value?.logout();
   clearSession('已退出登录。');
   void biometrics?.forget();
   const generation = sessionGeneration.value;
-  void previousApi?.logout().catch(() => {
+  void request?.catch(() => {
     if (!session.value && sessionGeneration.value === generation) {
       loginNotice.value = '已退出本机登录。服务器暂未确认退出，原会话将按服务端规则到期。';
     }

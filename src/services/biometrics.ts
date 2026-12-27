@@ -1,4 +1,5 @@
-import type { AppSession, ServerUser } from '../types';
+import type { AppSession } from '../types';
+import type { LifeApi } from './api';
 
 type BiometricReason = 'NOT_ENROLLED' | 'WEAK_ONLY' | 'NO_HARDWARE' | 'HW_UNAVAILABLE'
   | 'SECURITY_UPDATE_REQUIRED' | 'UNSUPPORTED' | 'UNKNOWN' | 'NO_LOCK_SCREEN' | 'CHECK_FAILED';
@@ -12,8 +13,8 @@ interface BiometricStatus {
 
 export interface BiometricVault {
   status(options: { scope: string }): Promise<BiometricStatus>;
-  save(options: { scope: string; token: string; userId: string }): Promise<void>;
-  read(options: { scope: string }): Promise<{ token: string; userId: string }>;
+  save(options: { scope: string; userId: string }): Promise<{ publicKey: string }>;
+  read(options: { scope: string; challenge: string }): Promise<{ userId: string; publicKey: string; signature: string }>;
   remove(options: { scope: string }): Promise<void>;
 }
 
@@ -30,15 +31,16 @@ interface Dependencies {
   scope: string;
   serverUrl: string;
   current(): AppSession | null;
-  checkToken(token: string): Promise<ServerUser>;
+  auth: Pick<LifeApi, 'registerBiometric' | 'removeBiometric' | 'biometricChallenge' | 'loginBiometric'>;
+  logout(token: string): Promise<void>;
   restored(session: AppSession): void;
   signedOut(message: string): void;
 }
 
 const lockAfterMs = 5 * 60 * 1000;
-const expired = '登录已过期，请使用账号密码重新登录。';
 const invalidated = '本机快捷登录已失效，请使用账号密码重新登录。';
 const removalFailed = '未能确认本机快捷登录凭证已删除，请重试。';
+const passwordRequired = '请先用账号密码登录，再开启快捷登录。如果刚用密码登录，请确认服务端已更新。';
 
 export function unavailableMessage(reason?: BiometricReason) {
   switch (reason) {
@@ -56,9 +58,10 @@ export function unavailableMessage(reason?: BiometricReason) {
 }
 
 export function createBiometricController(state: BiometricState, deps: Dependencies) {
-  const { vault, scope, serverUrl } = deps;
+  const { vault, scope, serverUrl, auth } = deps;
   // A stale native callback or /auth/info must never resume a different session.
   let generation = 0;
+  let activeRestore: Promise<void> | undefined;
   const pendingRemoval = 'life:biometric:remove:v1:' + encodeURIComponent(scope);
 
   // If logout is interrupted, retry deletion before offering a saved session.
@@ -135,7 +138,7 @@ export function createBiometricController(state: BiometricState, deps: Dependenc
   async function passwordLogin(session: AppSession, authorized: boolean) {
     // Only one account can be offered for quick login on this server.
     await forget();
-    if (deps.current() !== session || state.busy || state.notice || !authorized || !state.available) return;
+    if (deps.current() !== session || state.busy || state.notice || !authorized || !state.available || !session.biometricEnrollment) return;
     const consent = preference(session.user.id);
     if (consent === 'true') await setEnabled(true);
     else if (consent !== 'false') state.offer = true;
@@ -150,7 +153,7 @@ export function createBiometricController(state: BiometricState, deps: Dependenc
 
   async function setEnabled(enabled: boolean) {
     const session = deps.current();
-    if (!session || state.locked || state.busy) return;
+    if (!session || state.locked || state.busy || enabled === state.saved) return;
     if (session.serverUrl !== serverUrl) {
       state.notice = '登录服务地址已变更，请重新打开 Life 后再试。';
       return;
@@ -158,6 +161,7 @@ export function createBiometricController(state: BiometricState, deps: Dependenc
     const attempt = ++generation;
     state.busy = true;
     state.notice = '';
+    let enrolling = false;
     try {
       if (enabled) {
         // Recheck on every tap, even if the app started before enrollment.
@@ -167,8 +171,18 @@ export function createBiometricController(state: BiometricState, deps: Dependenc
           state.notice = '未能开启快捷登录。' + unavailableMessage(state.reason);
           return;
         }
-        await vault.save({ scope, token: session.token, userId: String(session.user.id) });
+        if (!session.biometricEnrollment) {
+          state.notice = passwordRequired;
+          return;
+        }
+        // Until the server confirms registration the local key is provisional.
+        enrolling = true;
+        removalPending(true);
+        const { publicKey } = await vault.save({ scope, userId: String(session.user.id) });
+        if (attempt !== generation || deps.current() !== session) return;
+        await auth.registerBiometric(session.token, session.biometricEnrollment, publicKey);
       } else {
+        // Local deletion remains effective even when the server is offline.
         await vault.remove({ scope });
       }
       if (attempt !== generation) return;
@@ -176,11 +190,29 @@ export function createBiometricController(state: BiometricState, deps: Dependenc
       removalPending(false);
       state.offer = false;
       preference(session.user.id, enabled);
+      if (!enabled) {
+        try { await auth.removeBiometric(session.token); }
+        catch {
+          if (attempt === generation) state.notice = '已关闭本机快捷登录。服务器暂未确认解绑。';
+        }
+      }
     } catch (error) {
       if (attempt !== generation) return;
-      const cancelled = (error as { code?: string })?.code === 'CANCELLED';
-      state.notice = !enabled ? removalFailed : cancelled
-        ? '已取消验证，快捷登录未开启。'
+      if (enrolling) {
+        try {
+          await vault.remove({ scope });
+          if (attempt !== generation) return;
+          removalPending(false);
+        } catch {
+          if (attempt === generation) state.notice = removalFailed;
+          return;
+        }
+      }
+      const { code, status } = (error ?? {}) as { code?: string; status?: number };
+      state.notice = !enabled ? removalFailed
+        : code === 'CANCELLED' ? '已取消验证，快捷登录未开启。'
+        : status === 401 || code === 'BIOMETRIC_ENROLLMENT_REQUIRED' ? passwordRequired
+        : status !== undefined ? '未能确认设备绑定，请检查网络后重试。'
         : '未能开启快捷登录，请检查系统中的生物识别设置后重试。';
     } finally {
       if (attempt === generation) state.busy = false;
@@ -195,32 +227,49 @@ export function createBiometricController(state: BiometricState, deps: Dependenc
   async function restore() {
     const previous = deps.current();
     if (!state.saved || state.busy || (previous && !state.locked)) return;
+    const pending = signIn(previous);
+    activeRestore = pending;
+    try { await pending; }
+    finally { if (activeRestore === pending) activeRestore = undefined; }
+  }
+
+  async function signIn(previous: AppSession | null) {
     const attempt = ++generation;
     state.busy = true;
     state.notice = '';
-    let verifying = false;
+    let prompting = false;
     try {
-      const { token, userId } = await vault.read({ scope });
+      const challenge = await auth.biometricChallenge();
       if (attempt !== generation) return;
-      if (typeof token !== 'string' || typeof userId !== 'string' ||
-          !/^[a-f0-9]{64}$/i.test(token) || !/^[1-9]\d*$/.test(userId) ||
-          (previous && (token !== previous.token || userId !== String(previous.user.id)))) {
+      prompting = true;
+      const { userId, publicKey, signature } = await vault.read({ scope, challenge });
+      prompting = false;
+      if (attempt !== generation) return;
+      if (typeof userId !== 'string' || !/^[1-9]\d*$/.test(userId) || !publicKey || !signature ||
+          (previous && userId !== String(previous.user.id))) {
         return invalidate(invalidated);
       }
-      verifying = true;
-      const user = await deps.checkToken(token);
-      if (attempt !== generation || previous !== deps.current()) return;
-      if (String(user.id) !== userId) return invalidate(invalidated);
-      deps.restored({ serverUrl, token, user });
+      const next = await auth.loginBiometric(challenge, publicKey, signature);
+      if (attempt !== generation || previous !== deps.current()) {
+        if (!state.saved) void deps.logout(next.token).catch(() => {});
+        return;
+      }
+      if (next.serverUrl !== serverUrl || String(next.user.id) !== userId) {
+        void deps.logout(next.token).catch(() => {});
+        return invalidate(invalidated);
+      }
+      deps.restored(next);
       state.locked = false;
     } catch (error) {
       if (attempt !== generation) return;
       const { status, code } = (error ?? {}) as { status?: number; code?: string };
-      if (verifying && status === 401) return invalidate(expired);
-      if (!verifying && code === 'INVALIDATED') return invalidate(invalidated);
-      if (verifying) {
+      if ((status === 401 && code === 'BIOMETRIC_REVOKED') || (prompting && code === 'INVALIDATED')) {
+        return invalidate(invalidated);
+      }
+      if (!prompting) {
         state.notice = status === 403 ? '当前账号没有访问权限，请联系管理员。'
           : status === 429 ? '请求过于频繁，请稍后重试。'
+          : code === 'BIOMETRIC_PROOF_INVALID' ? '本次验证已失效，请重新验证。'
           : '暂时无法确认登录状态，请检查网络后重试。';
       } else {
         state.notice = code === 'CANCELLED' ? '已取消验证，可重试或使用密码登录。'
@@ -229,6 +278,16 @@ export function createBiometricController(state: BiometricState, deps: Dependenc
     } finally {
       if (attempt === generation) state.busy = false;
     }
+  }
+
+  // An ordinary 401 only expires the access token. Coalesce simultaneous
+  // failures and never replay a ledger write after obtaining a new session.
+  function sessionExpired() {
+    if (!state.saved || !deps.current()) return;
+    if (state.locked) return activeRestore ?? Promise.resolve();
+    if (state.busy) return;
+    state.locked = true;
+    return restore();
   }
 
   // Called synchronously before the native privacy cover is removed. Native
@@ -244,5 +303,5 @@ export function createBiometricController(state: BiometricState, deps: Dependenc
 
   function dispose() { ++generation; }
 
-  return { initialize, refreshAvailability, passwordLogin, decline, setEnabled, restore, lockIfNeeded, forget, dispose };
+  return { initialize, refreshAvailability, passwordLogin, decline, setEnabled, restore, sessionExpired, lockIfNeeded, forget, dispose };
 }

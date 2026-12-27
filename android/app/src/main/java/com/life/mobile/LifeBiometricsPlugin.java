@@ -2,7 +2,6 @@ package com.life.mobile;
 
 import static androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG;
 import static androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
@@ -23,16 +22,16 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.FileNotFoundException;
+import java.security.Signature;
 import java.security.UnrecoverableKeyException;
-import javax.crypto.BadPaddingException;
-import javax.crypto.Cipher;
 
 @CapacitorPlugin(name = "LifeBiometrics")
 public final class LifeBiometricsPlugin extends Plugin {
     // Calls, crypto and authentication callbacks run on the serial Capacitor task handler.
     private PluginCall pending;
-    private Cipher pendingCipher;
+    private Signature pendingSignature;
     private BiometricSessionStore pendingStore;
+    private boolean pendingEnrollment;
 
     // Prompt presentation and privacy cover are confined to the UI thread.
     private BiometricPrompt prompt;
@@ -138,9 +137,8 @@ public final class LifeBiometricsPlugin extends Plugin {
 
     @PluginMethod
     public void save(PluginCall call) {
-        if (!call.getString("token", "").matches("[a-fA-F0-9]{64}")
-                || !call.getString("userId", "").matches("[1-9][0-9]*")) {
-            call.reject("Invalid session", "FAILED");
+        if (!call.getString("userId", "").matches("[1-9][0-9]{0,18}")) {
+            call.reject("Invalid user", "FAILED");
             return;
         }
         authenticate(call, true);
@@ -148,6 +146,10 @@ public final class LifeBiometricsPlugin extends Plugin {
 
     @PluginMethod
     public void read(PluginCall call) {
+        if (!call.getString("challenge", "").matches("[a-f0-9]{64}")) {
+            call.reject("Invalid login challenge", "FAILED");
+            return;
+        }
         authenticate(call, false);
     }
 
@@ -159,11 +161,12 @@ public final class LifeBiometricsPlugin extends Plugin {
                 return;
             }
             BiometricSessionStore store = new BiometricSessionStore(getContext(), call.getString("scope"));
-            Cipher cipher = store.prepare(saving);
+            Signature signature = store.prepare(saving);
             pending = call;
             pendingStore = store;
-            pendingCipher = cipher;
-            bridge.executeOnMainThread(() -> showPrompt(cipher, saving));
+            pendingSignature = signature;
+            pendingEnrollment = saving;
+            bridge.executeOnMainThread(() -> showPrompt(signature, saving));
         } catch (KeyPermanentlyInvalidatedException | UnrecoverableKeyException | FileNotFoundException e) {
             call.reject("Biometric login expired", "INVALIDATED");
         } catch (Exception e) {
@@ -171,9 +174,9 @@ public final class LifeBiometricsPlugin extends Plugin {
         }
     }
 
-    private void showPrompt(Cipher cipher, boolean saving) {
+    private void showPrompt(Signature signature, boolean saving) {
         if (stoppedAt >= 0 || getActivity().getSupportFragmentManager().isStateSaved()) {
-            execute(() -> rejectPending(cipher, "CANCELLED"));
+            execute(() -> rejectPending(signature, "CANCELLED"));
             return;
         }
         try {
@@ -182,16 +185,16 @@ public final class LifeBiometricsPlugin extends Plugin {
                 public void onAuthenticationError(int code, CharSequence message) {
                     boolean cancelled = code == BiometricPrompt.ERROR_USER_CANCELED
                             || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON || code == BiometricPrompt.ERROR_CANCELED;
-                    rejectPending(cipher, cancelled ? "CANCELLED" : "UNAVAILABLE");
+                    rejectPending(signature, cancelled ? "CANCELLED" : "UNAVAILABLE");
                 }
 
                 @Override
                 public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                    if (result.getCryptoObject() == null || result.getCryptoObject().getCipher() != cipher) {
-                        rejectPending(cipher, "FAILED");
+                    if (result.getCryptoObject() == null || result.getCryptoObject().getSignature() != signature) {
+                        rejectPending(signature, "FAILED");
                         return;
                     }
-                    complete(cipher, saving);
+                    complete(signature);
                 }
             });
             BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
@@ -199,48 +202,53 @@ public final class LifeBiometricsPlugin extends Plugin {
                     .setAllowedAuthenticators(BIOMETRIC_STRONG)
                     .setNegativeButtonText("取消")
                     .build();
-            prompt.authenticate(info, new BiometricPrompt.CryptoObject(cipher));
+            prompt.authenticate(info, new BiometricPrompt.CryptoObject(signature));
         } catch (RuntimeException e) {
-            execute(() -> rejectPending(cipher, "UNAVAILABLE"));
+            execute(() -> rejectPending(signature, "UNAVAILABLE"));
         }
     }
 
-    private void complete(Cipher cipher, boolean saving) {
+    private void complete(Signature signature) {
         // Ignore delayed results from a previous prompt after logout or account change.
-        if (cipher != pendingCipher) return;
+        if (signature != pendingSignature) return;
         try {
-            if (saving) {
-                JSObject session = new JSObject().put("userId", pending.getString("userId"))
-                        .put("token", pending.getString("token"));
-                pendingStore.save(cipher, session.toString().getBytes(UTF_8));
-                pending.resolve();
+            JSObject result = new JSObject().put("publicKey", pendingStore.publicKey());
+            if (pendingEnrollment) {
+                pendingStore.save(signature, pending.getString("userId"));
             } else {
-                pending.resolve(new JSObject(new String(pendingStore.read(cipher), UTF_8)));
+                result.put("userId", pendingStore.userId());
+                result.put("signature", pendingStore.sign(signature, pending.getString("challenge")));
             }
-        } catch (BadPaddingException e) {
-            pending.reject("Biometric login expired", "INVALIDATED");
-        } catch (Exception e) {
-            pending.reject("Cannot access biometric login", "FAILED");
-        } finally {
+            pending.resolve(result);
             clearPending();
+        } catch (Exception e) {
+            rejectPending(signature, "FAILED");
         }
     }
 
     private void clearPending() {
         pending = null;
-        pendingCipher = null;
+        pendingSignature = null;
         pendingStore = null;
+        pendingEnrollment = false;
     }
 
-    private void rejectPending(Cipher cipher, String code) {
-        if (cipher != pendingCipher) return;
+    private void rejectPending(Signature signature, String code) {
+        if (signature != pendingSignature) return;
+        if (pendingEnrollment) {
+            try {
+                pendingStore.remove();
+            } catch (Exception cleanupFailure) {
+                code = "FAILED";
+            }
+        }
         pending.reject("Biometric verification interrupted", code);
         clearPending();
     }
 
     private void cancelPending() {
         if (pending == null) return;
-        rejectPending(pendingCipher, "CANCELLED");
+        rejectPending(pendingSignature, "CANCELLED");
         bridge.executeOnMainThread(() -> {
             if (prompt != null) prompt.cancelAuthentication();
         });
