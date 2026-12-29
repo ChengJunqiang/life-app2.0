@@ -47,5 +47,16 @@ test('password login after invalidating a saved session replaces the form with t
   assert.ok(!shell.children.includes(login));
   assert.ok(main().children.some(el => el.tag === 'ItemsView'));
   assert.ok(shell.children.some(el => el.tag === 'nav'));
+
+  // Coffee uses the session's own linked account, independently of ledger rights.
+  vm.activeTab = 'coffee';
+  vm.canUseItems = false;
+  vm.canAnalyze = false;
+  await nextTick();
+  assert.ok(main().children.some(el => el.tag === 'CoffeeView'));
+  assert.ok(!main().children.some(el => el.tag === 'ItemsView'));
+  vm.bio.locked = true;
+  await nextTick();
+  assert.ok(!main().children.some(el => el.tag === 'CoffeeView'));
   app.unmount();
 });
