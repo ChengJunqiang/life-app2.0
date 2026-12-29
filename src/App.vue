@@ -1,7 +1,7 @@
 <template>
   <div v-show="!bio.locked" class="app-shell">
     <header class="app-header">
-      <a class="brand" href="#" aria-label="Life 首页" @click.prevent="activeTab = 'items'">
+      <a class="brand" href="#" aria-label="Life 首页" @click.prevent="activeTab = canUseItems ? 'items' : 'coffee'">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M9 6v20h15M16 6v13h8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         <span>life<span class="brand-dot">.</span></span>
       </a>
@@ -16,9 +16,10 @@
 
     <main v-if="session && api" :key="`session-${sessionGeneration}`" class="app-content">
       <p v-if="bio.notice && !bio.offer && activeTab !== 'settings'" class="notice" role="status">{{ bio.notice }}</p>
-      <p v-if="!canUseItems" class="notice" role="alert">当前账号没有财务管理权限，请联系管理员授权后重新登录。</p>
+      <CoffeeView v-if="activeTab === 'coffee' && !bio.locked" :api="api" />
+      <p v-if="!canUseItems" class="scope-note">当前账号没有财务管理权限。如需使用账目功能，请联系管理员授权后重新登录。</p>
       <template v-else>
-      <p v-if="session.user.isAdmin === 0" class="scope-note">管理员视图 · 明细与统计包含全部用户的数据，与 Web 版范围一致。</p>
+      <p v-if="session.user.isAdmin === 0 && activeTab !== 'coffee'" class="scope-note">管理员视图 · 明细与统计包含全部用户的数据，与 Web 版范围一致。</p>
       <ItemsView v-show="activeTab === 'items'" :api="api" :revision="0" :hide-income="hideIncome" @saved="revision += 1" />
       <StatisticsView v-if="statisticsVisited" v-show="activeTab === 'statistics'" :api="api" :revision="revision" :hide-income="hideIncome" />
       <ExpenseAnalysisView v-if="canAnalyze" v-show="activeTab === 'analysis'" :api="api" :user-id="session.user.id"
@@ -46,6 +47,10 @@
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 3.2a9 9 0 1 0 10.8 10.8H10z"/><path d="M14 3a8 8 0 0 1 7 7h-7z"/></svg>
         <span>分析</span>
       </button>
+      <button type="button" :class="{ active: activeTab === 'coffee' }" :aria-current="activeTab === 'coffee' ? 'page' : undefined" @click="activeTab = 'coffee'">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9zm13 1h2a3 3 0 0 1 0 6h-2M6 3v2m4-2v2m4-2v2"/></svg>
+        <span>咖啡</span>
+      </button>
       <button type="button" :class="{ active: activeTab === 'settings' }" :aria-current="activeTab === 'settings' ? 'page' : undefined" @click="activeTab = 'settings'">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
         <span>设置</span>
@@ -65,6 +70,7 @@ import LoginView from './views/LoginView.vue';
 import ItemsView from './views/ItemsView.vue';
 import StatisticsView from './views/StatisticsView.vue';
 import ExpenseAnalysisView from './views/ExpenseAnalysisView.vue';
+import CoffeeView from './views/CoffeeView.vue';
 import SettingsView from './views/SettingsView.vue';
 import { createLifeApi, normalizeServerUrl, type LifeApi } from './services/api';
 import { canAnalyzeExpenses } from './services/expenseAnalysis';
@@ -84,7 +90,7 @@ const serverUrl = ref(resolveAppServer(import.meta.env.MODE, {
 }, import.meta.env.DEV).serverUrl);
 const sessionGeneration = ref(0);
 const loginNotice = ref('');
-const activeTab = ref<'items' | 'statistics' | 'analysis' | 'settings'>('items');
+const activeTab = ref<'items' | 'statistics' | 'analysis' | 'coffee' | 'settings'>('items');
 const hideIncome = ref(true);
 const preferenceSaveNotice = ref('');
 const statisticsVisited = ref(false);
@@ -92,11 +98,12 @@ const revision = ref(0);
 const online = ref(navigator.onLine);
 const canUseItems = computed(() => session.value?.user.isAdmin === 0 || session.value?.user.menuPermissions?.includes('item') === true);
 const canAnalyze = computed(() => !!session.value && canAnalyzeExpenses(session.value.user));
-watch(canAnalyze, allowed => {
-  if (!allowed && activeTab.value === 'analysis') activeTab.value = 'items';
+watch([canUseItems, canAnalyze], ([items, analysis]) => {
+  if (session.value && !items) activeTab.value = 'coffee';
+  else if (!analysis && activeTab.value === 'analysis') activeTab.value = 'items';
 });
 watch(activeTab, (next, previous) => {
-  if (next === 'analysis' || previous === 'analysis') window.scrollTo(0, 0);
+  if (next === 'analysis' || previous === 'analysis' || next === 'coffee' || previous === 'coffee') window.scrollTo(0, 0);
 }, { flush: 'post' });
 const bio = reactive(biometricState());
 let biometrics: ReturnType<typeof createBiometricController> | undefined;
@@ -181,6 +188,7 @@ function startSession(next: AppSession) {
     },
   });
   session.value = next;
+  activeTab.value = canUseItems.value ? 'items' : 'coffee';
   loginNotice.value = '';
 }
 

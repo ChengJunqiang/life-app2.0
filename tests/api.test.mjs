@@ -40,6 +40,44 @@ function expectError(check) {
 }
 
 describe('life-api contract', { concurrency: false }, () => {
+  test('EatWhat pairing normalizes the code and never puts it or an account ID in the URL', async () => {
+    const api = createLifeApi({ serverUrl, token: 'owner' });
+    await withFetch(() => json({ status: 200, data: null }), async calls => {
+      await assert.rejects(api.linkEatWhat('invalid'), ApiError);
+      await api.linkEatWhat(' abcd-2345 efgh ');
+      await api.unlinkEatWhat();
+      assert.deepEqual(calls.map(call => call.url.href), [serverUrl + '/life/journals/link', serverUrl + '/life/journals/unlink']);
+      assert.deepEqual(calls.map(call => JSON.parse(call.init.body)), [{ code: 'ABCD2345EFGH' }, {}]);
+      assert.ok(calls.every(call => call.init.method === 'POST' && call.headers.get('Authorization') === 'Bearer owner'));
+    });
+  });
+
+  test('coffee statistics and details use the session only, with no persistent fetch cache', async () => {
+    const api = createLifeApi({ serverUrl, token: 'owner' });
+    const account = { active: true, username: 'coffee', displayName: '小禾' };
+    const report = { start: '2026-12-28', dates: [{ start: '2026-12-28' }], total: 1, average: null,
+      byCount: [], byRating: [], bars: [{ total: 1 }], tags: [], notes: [] };
+    const detail = { id: 21, kind: 'home', name: '拿铁' };
+    await withFetch((_, index) => json({ status: 200, data: index === 1 ? { account, report } : detail }), async calls => {
+      assert.deepEqual(await api.getCoffeeStats('week', '2027-01-04', '2026-12-28'), { account, report });
+      assert.deepEqual(await api.getCoffeeDetail(21), detail);
+      assert.equal(calls[0].url.href, serverUrl + '/life/journals/stats?period=week&today=2027-01-04&date=2026-12-28');
+      assert.equal(calls[1].url.href, serverUrl + '/life/journals/coffee/21');
+      assert.ok(calls.every(call => call.init.cache === 'no-store' && call.headers.get('Authorization') === 'Bearer owner'));
+      await assert.rejects(api.getCoffeeDetail(22), ApiError);
+    });
+  });
+
+  test('coffee view accepts unlinked and inactive states but rejects reports for them', async () => {
+    for (const account of [null, { username: 'coffee', displayName: '小禾', active: false }]) {
+      await withFetch((_, index) => json({ status: 200, data: { account, report: index === 1 ? null : {} } }), async () => {
+        const api = createLifeApi({ serverUrl, token: 'owner' });
+        assert.deepEqual(await api.getCoffeeStats('month', '2026-12-29'), { account, report: null });
+        await assert.rejects(api.getCoffeeStats('month', '2026-12-29'), ApiError);
+      });
+    }
+  });
+
   test('session restoration verifies the bearer token with the server without reusing cached permissions', async () => {
     await withFetch(() => json({ status: 200, data: user }), async calls => {
       const restored = await createLifeApi({ serverUrl, token: 'existing-token' }).getCurrentUser();

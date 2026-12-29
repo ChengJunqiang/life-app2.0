@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 192" fill="none" stroke="#203f36" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <g id="bean">
+      <ellipse rx="14" ry="9.5" fill="#a2623e"/>
+      <path d="M-12 2C-4-6 3 7 12-2" stroke-width="2.8"/>
+    </g>
+  </defs>
+  <ellipse cx="132" cy="152" rx="105" ry="24" stroke="none" fill="#703519" opacity=".12"/>
+  <ellipse cx="129" cy="144" rx="99" ry="28" fill="#639e78"/>
+  <ellipse cx="129" cy="137" rx="101" ry="28" fill="#fff5d6"/>
+  <ellipse cx="129" cy="137" rx="79" ry="19" fill="#fad192" stroke="#d2925c" stroke-width="2"/>
+  <path fill="#f56132" fill-rule="evenodd" d="M175 78c73-31 62 45-6 46l3-15c46 2 65-40 6-16z"/>
+  <path fill="#ec5226" d="M52 70c0 39 13 58 43 68v6c8 8 45 9 56 0v-6c26-12 43-30 43-68Z"/>
+  <path d="M69 97q5 14 18 22" stroke="#ffb682" stroke-width="6"/>
+  <path d="M95 138q25 8 56 0"/>
+  <ellipse cx="123" cy="70" rx="71" ry="24" fill="#fff8e1"/>
+  <ellipse cx="123" cy="72" rx="62" ry="17" fill="#9b562c" stroke="#613e2c" stroke-width="3"/>
+  <path fill="#fff6d9" stroke="none" d="M121 86c-53-13-45-29-19-19-2-12 32-13 32 0 23-14 47 0-13 19"/>
+  <path d="M99 70q22 12 46-1m-36-5q10 9 24 0" stroke="#ce8a50" stroke-width="3"/>
+  <path d="M101 45c-14-14 10-18-3-31m25 27c-12-15 12-18 0-35m22 39c-12-12 8-16 0-28" stroke="#e2542c"/>
+  <use href="#bean" transform="translate(42 153) rotate(-28)"/>
+  <use href="#bean" transform="translate(68 169) rotate(25)"/>
+  <use href="#bean" transform="translate(215 155) rotate(-34)"/>
+  <path d="m47 21 3 11 10 3-10 3-3 11-3-11-10-3 10-3zm152 10 3 9 8 3-8 2-3 10-3-10-8-2 8-3z" fill="#fabe35" stroke-width="2.5"/>
+</svg>
