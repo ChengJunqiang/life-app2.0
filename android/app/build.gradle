@@ -20,8 +20,8 @@ android {
         resValue "string", "custom_url_scheme", lifeApp.appId
         minSdkVersion appMinSdk
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "1.4"
+        versionCode 7
+        versionName "1.5"
         manifestPlaceholders = [
             lifeLauncherIcon: useProdLauncherIcon ? '@mipmap/ic_launcher_prod' : '@mipmap/ic_launcher',
             lifeLauncherRoundIcon: useProdLauncherIcon ? '@mipmap/ic_launcher_prod_round' : '@mipmap/ic_launcher_round'

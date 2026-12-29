@@ -11,21 +11,24 @@
       </div>
       <img src="../../assets/coffee.svg" alt="" />
     </div>
-    <div class="heading">
-      <b>{{ period === 'year' ? '每月' : '每日' }}杯数</b>
-      <span>{{ caption }}</span>
-    </div>
-    <div class="chart" :style="{ '--columns': report.bars.length }">
-      <div v-for="(bar, i) in report.bars" :key="bar.label" class="column" :class="{ current: i === selected }" aria-hidden="true">
-        <div class="stack">
-          <div class="shop" :style="{ height: bar.secondary / peak * 100 + '%' }"></div>
-          <div class="home" :style="{ height: bar.primary / peak * 100 + '%' }"></div>
-        </div>
-        <span>{{ bar.tick }}</span>
+    <CoffeeCalendar v-if="period === 'month'" :start="report.start" :bars="report.bars" />
+    <template v-else>
+      <div class="heading">
+        <b>{{ period === 'year' ? '每月' : '每日' }}杯数</b>
+        <span>{{ caption }}</span>
       </div>
-      <input v-model.number="selected" type="range" min="0" :max="report.bars.length - 1" :aria-valuetext="caption"
-        :aria-label="(period === 'year' ? '按月' : '按日') + '查看杯数'" />
-    </div>
+      <div class="chart" :style="{ '--columns': report.bars.length }">
+        <div v-for="(bar, i) in report.bars" :key="bar.label" class="column" :class="{ current: i === selected }" aria-hidden="true">
+          <div class="stack">
+            <div class="shop" :style="{ height: bar.secondary / peak * 100 + '%' }"></div>
+            <div class="home" :style="{ height: bar.primary / peak * 100 + '%' }"></div>
+          </div>
+          <span>{{ bar.tick }}</span>
+        </div>
+        <input v-model.number="selected" type="range" min="0" :max="report.bars.length - 1" :aria-valuetext="caption"
+          :aria-label="(period === 'year' ? '按月' : '按日') + '查看杯数'" />
+      </div>
+    </template>
     <div v-if="report.frequent || report.best" class="highlights">
       <p v-if="report.frequent">最常喝 <b>{{ report.frequent.name }}</b> {{ report.frequent.count }} 杯</p>
       <p v-if="report.best">均分最高 <b>{{ report.best.name }}</b> {{ report.best.average?.toFixed(1) }} 星</p>
@@ -98,6 +101,7 @@
 import { computed, ref } from 'vue';
 import type { CoffeePeriod, CoffeeReport } from '../../types';
 import type { LifeApi } from '../../services/api';
+import CoffeeCalendar from './CoffeeCalendar.vue';
 import CoffeeDetail from './CoffeeDetail.vue';
 
 const props = defineProps<{ api: LifeApi; report: CoffeeReport; period: CoffeePeriod }>();
