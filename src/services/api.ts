@@ -1,6 +1,7 @@
 import type {
   AppSession, CategoryReport, DictionaryOption, ItemDraft, ItemFilters,
   ItemKind, ItemList, LifeItem, MonthlyReport, ServerUser, TotalReport,
+  CoffeeDetail, CoffeePeriod, CoffeeStats,
 } from '../types';
 
 interface ErrorMetadata { captchaRequired?: unknown; code?: unknown }
@@ -263,6 +264,35 @@ export function createLifeApi(options: ApiOptions) {
     },
     async getCurrentUser() { return mapUser((await request('/auth/info', { cache: 'no-store' })).data); },
     async logout() { await write('/auth/logout', 'POST', {}); },
+    async linkEatWhat(raw: string) {
+      const code = raw.replace(/[\s-]/g, '').toUpperCase();
+      if (!/^[A-HJ-NP-Z2-9]{12}$/.test(code)) throw new ApiError('请输入 EatWhat 生成的 12 位关联码。', 400);
+      await write('/journals/link', 'POST', { code });
+    },
+    async unlinkEatWhat() { await write('/journals/unlink', 'POST', {}); },
+    async getCoffeeStats(period: CoffeePeriod, today: string, date?: string): Promise<CoffeeStats> {
+      const url = withQuery('/journals/stats', { period, today, date });
+      const result = await request(url, { cache: 'no-store' });
+      const { account, report } = object(result.data) as unknown as CoffeeStats;
+      if (result.status !== 200 || (account !== null && (typeof account?.active !== 'boolean' || !account.username)) ||
+          (account?.active ? !report || !Array.isArray(report.dates) || !report.dates.some(day => day.start === report.start)
+            || !Number.isSafeInteger(report.total) || (report.average !== null && !Number.isFinite(report.average))
+            || ![report.byCount, report.byRating, report.bars, report.tags, report.notes].every(Array.isArray)
+            || (report.total > 0 && !report.bars.length) : report !== null)) {
+        throw new ApiError('咖啡统计信息不完整，请刷新后重试。');
+      }
+      return { account, report };
+    },
+    async getCoffeeDetail(id: number): Promise<CoffeeDetail> {
+      if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError('手记编号无效。');
+      const result = await request(`/journals/coffee/${id}`, { cache: 'no-store' });
+      const detail = object(result.data) as unknown as CoffeeDetail;
+      if (result.status !== 200 || detail.id !== id || !detail.name ||
+          !['home', 'shop'].includes(detail.kind)) {
+        throw new ApiError('手记详情不完整，请刷新后重试。');
+      }
+      return detail;
+    },
     async listItems(filters: ItemFilters): Promise<ItemList> {
       const result = await request(withQuery('/items/query', { ...filters }));
       const rows = array(result.data);

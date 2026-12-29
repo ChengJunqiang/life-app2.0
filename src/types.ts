@@ -83,3 +83,52 @@ export interface CategoryReport {
   name: string;
   amount: number;
 }
+
+export type CoffeePeriod = 'week' | 'month' | 'year';
+
+export interface CoffeeRank {
+  name: string;
+  count: number;
+  rated: number;
+  average: number | null;
+}
+
+export interface CoffeeReport {
+  start: string;
+  dates: { start: string; label: string; current: boolean }[];
+  total: number;
+  days: number;
+  primary: number;
+  rated: number;
+  average: number | null;
+  byCount: CoffeeRank[];
+  byRating: CoffeeRank[];
+  frequent: CoffeeRank | null;
+  best: CoffeeRank | null;
+  bars: { label: string; tick: string; primary: number; secondary: number; total: number }[];
+  tags: { word: string; ids: number[] }[];
+  notes: { id: number; name: string; at: string; rating: number; summary: string }[];
+}
+
+export interface CoffeeStats {
+  account: { username: string; displayName: string; active: boolean } | null;
+  report: CoffeeReport | null;
+}
+
+export interface CoffeeDetail {
+  id: number;
+  name: string;
+  at: string;
+  rating: number;
+  review: string;
+  kind: 'home' | 'shop';
+  shop: string;
+  beans: string;
+  method: string;
+  grind: string;
+  dose: number | null;
+  water: number | null;
+  yieldGrams: number | null;
+  temperature: number | null;
+  seconds: number | null;
+}
