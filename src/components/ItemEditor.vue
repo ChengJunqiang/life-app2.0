@@ -1,15 +1,22 @@
 <template>
-  <form ref="formElement" class="editor" novalidate @submit.prevent="save">
+  <form ref="formElement" class="editor" novalidate @submit.prevent="!fromScreenshot && save()">
     <div class="editor-heading">
       <div>
-        <p class="eyebrow">记录生活的每一笔</p>
-        <h2>{{ item ? '编辑账目' : '记一笔' }}</h2>
+        <p class="eyebrow">{{ fromScreenshot ? '截图记账' : '记录生活的每一笔' }}</p>
+        <h2>{{ fromScreenshot ? '核对账目' : item ? '编辑账目' : '记一笔' }}</h2>
       </div>
       <button class="close-button" type="button" aria-label="关闭记账表单" :disabled="saving" @click="emit('cancel')">×</button>
     </div>
 
     <p v-if="hiddenIncomeItem" class="notice" role="status">此收入记录已隐藏，请在设置中关闭“隐藏收入”后查看或编辑。</p>
     <template v-else>
+    <div v-if="fromScreenshot" class="notice review-note">
+      <span role="status">已根据截图预填，可以修改。确认后才会保存。</span>
+      <details>
+        <summary>查看截图</summary>
+        <img :src="screenshotPreview" alt="本次识别的交易截图" />
+      </details>
+    </div>
     <fieldset class="kind-field" :disabled="saving">
       <legend>收支类型</legend>
       <div class="kind-options" :class="{ 'income-hidden': hideIncome }">
@@ -28,13 +35,18 @@
     <div class="editor-grid">
       <label class="field full-width">
         <span>名称 <span aria-hidden="true">*</span></span>
-        <input v-model="draft.item" name="item" :placeholder="hideIncome ? '例如：午餐、日用品' : '例如：午餐、工资'" autocomplete="off" :disabled="saving" autofocus />
+        <textarea v-if="fromScreenshot && item && item.item.length > 14" v-model="draft.item" name="item" rows="3" :disabled="saving"></textarea>
+        <input v-else v-model="draft.item" name="item" :placeholder="hideIncome ? '例如：午餐、日用品' : '例如：午餐、工资'" autocomplete="off" :disabled="saving" :autofocus="!fromScreenshot" />
       </label>
       <label class="field">
         <span>日期 <span aria-hidden="true">*</span></span>
         <input v-model="draft.itemDate" name="itemDate" type="date" :disabled="saving" />
       </label>
-      <label class="field">
+      <label v-if="showTime" class="field">
+        <span>时间</span>
+        <input v-model="time" name="itemTime" type="time" step="1" :disabled="saving" />
+      </label>
+      <label class="field" :class="{ 'full-width': showTime }">
         <span>分类 <span aria-hidden="true">*</span></span>
         <select v-model="draft.itemType" name="itemType" :disabled="saving || !itemTypes.length">
           <option value="" disabled>请选择分类</option>
@@ -61,11 +73,16 @@
     </div>
 
     <p v-if="!itemTypes.length || !payTypes.length" class="error" role="alert">分类或支付方式尚未加载。请关闭表单，在账目页重试加载后再记账。</p>
-    <p v-if="error" :id="errorId" class="error" role="alert">{{ error }}</p>
     <p class="save-hint">联网提交，保存成功后会显示在 Web 版中。</p>
-    <div class="editor-actions">
-      <button class="button button-secondary" type="button" :disabled="saving" @click="emit('cancel')">取消</button>
-      <button class="button button-primary" type="submit" :disabled="saving || uncertain || !itemTypes.length || !payTypes.length">{{ saving ? '正在保存…' : uncertain ? '请先核对账目' : '保存账目' }}</button>
+    <div :class="{ 'review-actions': fromScreenshot }">
+      <p v-if="error" :id="errorId" class="error" role="alert">{{ error }}</p>
+      <div class="editor-actions">
+        <button class="button button-secondary" type="button" :disabled="saving" @click="emit('cancel')">取消</button>
+        <button class="button button-primary" :type="fromScreenshot ? 'button' : 'submit'"
+          :disabled="saving || uncertain || !itemTypes.length || !payTypes.length" @click="fromScreenshot && save()">
+          {{ saving ? '正在保存…' : uncertain ? '请先核对账目' : fromScreenshot ? '确认记账' : '保存账目' }}
+        </button>
+      </div>
     </div>
     </template>
   </form>
@@ -74,11 +91,17 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId } from 'vue';
 import { ApiError, type LifeApi } from '../services/api';
-import type { DictionaryOption, ItemDraft, ItemKind, LifeItem } from '../types';
+import type { DictionaryOption, ItemDraft, ItemKind } from '../types';
 import { today } from '../utils/time';
 import { isVisibleItemType } from '../utils/incomeVisibility';
 
-const props = withDefaults(defineProps<{ api: LifeApi; item: LifeItem | null; itemTypes: DictionaryOption[]; payTypes: DictionaryOption[]; hideIncome?: boolean }>(), { hideIncome: true });
+const props = withDefaults(defineProps<{
+  api: LifeApi; item: ItemDraft | null; itemTypes: DictionaryOption[]; payTypes: DictionaryOption[];
+  hideIncome?: boolean; screenshotPreview?: string;
+}>(), { hideIncome: true });
+const fromScreenshot = Boolean(props.screenshotPreview);
+const time = ref(fromScreenshot ? props.item?.itemDate.slice(11) || '' : '');
+const showTime = Boolean(time.value);
 const emit = defineEmits<{ saved: []; cancel: [] }>();
 const formElement = ref<HTMLFormElement | null>(null);
 const errorId = useId();
@@ -90,12 +113,12 @@ const amount = ref(props.item ? Number(props.item.money).toFixed(2) : '');
 const allKinds: Array<{ value: ItemKind; label: string }> = [{ value: 0, label: '支出' }, { value: 1, label: '收入' }, { value: 99, label: '转出' }, { value: 100, label: '转入' }];
 const kinds = computed(() => allKinds.filter(kind => isVisibleItemType(kind.value, props.hideIncome)));
 const draft = reactive<ItemDraft>({
-  ...(props.item ? { id: props.item.id } : {}),
+  ...(props.item?.id !== undefined ? { id: props.item.id } : {}),
   item: props.item?.item ?? '',
   itemType: props.item?.itemType ?? '',
   money: props.item?.money ?? 0,
   type: props.item?.type ?? 0,
-  itemDate: props.item?.itemDate ?? today(),
+  itemDate: props.item?.itemDate.slice(0, 10) ?? today(),
   remark: props.item?.remark ?? '',
   payType: props.item?.payType ?? '',
   address: props.item?.address ?? '',
@@ -122,10 +145,13 @@ async function save() {
   if (!draft.item.trim()) { invalid('请填写账目名称。', 'item'); return; }
   const date = new Date(`${draft.itemDate}T12:00:00`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.itemDate) || Number.isNaN(date.getTime()) || today(date) !== draft.itemDate) { invalid('请选择有效日期。', 'itemDate'); return; }
+  const clock = time.value.length === 5 ? time.value + ':00' : time.value;
+  if (clock && !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(clock)) { invalid('请选择有效时间。', 'itemTime'); return; }
   if (!hasCategory.value) { invalid('请选择有效分类。', 'itemType'); return; }
   if (!hasPayment.value) { invalid('请选择有效支付方式。', 'payType'); return; }
   saving.value = true;
-  submittedItem.value = { ...draft, item: draft.item.trim(), money, remark: draft.remark.trim(), address: draft.address.trim() };
+  const itemDate = clock ? draft.itemDate + ' ' + clock : draft.itemDate;
+  submittedItem.value = { ...draft, itemDate, item: draft.item.trim(), money, remark: draft.remark.trim(), address: draft.address.trim() };
   try {
     await props.api.saveItem(submittedItem.value);
     emit('saved');
@@ -165,6 +191,11 @@ defineExpose({ saving, uncertain, submittedItem });
 .editor-grid textarea { resize: vertical; min-height: 84px; }
 .save-hint { color: #72816f; font-size: 12px; line-height: 1.6; margin: 20px 0 16px; }
 .editor-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.review-note { margin-bottom: 18px; }
+.review-note summary { margin-top: 6px; cursor: pointer; font-weight: 600; }
+.review-note img { display: block; width: 100%; margin-top: 8px; border-radius: 8px; }
+.review-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--dialog-bg, #fffefa); border-top: 1px solid var(--line); }
+.error { margin-bottom: 10px; }
 .editor-actions .button { min-height: 48px; }
 @media (max-width: 380px) { .editor { padding: 20px 16px; } .editor-grid { grid-template-columns: 1fr; } .kind-option { font-size: 13px; } }
 </style>

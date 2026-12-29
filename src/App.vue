@@ -20,7 +20,8 @@
       <p v-if="!canUseItems" class="scope-note">当前账号没有财务管理权限。如需使用账目功能，请联系管理员授权后重新登录。</p>
       <template v-else>
       <p v-if="session.user.isAdmin === 0 && activeTab !== 'coffee'" class="scope-note">管理员视图 · 明细与统计包含全部用户的数据，与 Web 版范围一致。</p>
-      <ItemsView v-show="activeTab === 'items'" :api="api" :revision="0" :hide-income="hideIncome" @saved="revision += 1" />
+      <ItemsView v-show="activeTab === 'items'" :api="api" :revision="0" :hide-income="hideIncome"
+        :active="activeTab === 'items' && !bio.locked" @saved="revision += 1" />
       <StatisticsView v-if="statisticsVisited" v-show="activeTab === 'statistics'" :api="api" :revision="revision" :hide-income="hideIncome" />
       <ExpenseAnalysisView v-if="canAnalyze" v-show="activeTab === 'analysis'" :api="api" :user-id="session.user.id"
         :active="activeTab === 'analysis' && !bio.locked" @open-items="activeTab = 'items'" />

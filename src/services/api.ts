@@ -41,6 +41,7 @@ interface ApiOptions {
 
 type JsonBody = Record<string, unknown>;
 const uncertainMessage = '提交结果尚未确认，请先刷新账目明细核对，勿重复提交。';
+const screenshotPath = '/items/recognize-screenshot';
 
 export function normalizeServerUrl(value: string, allowHttp = false) {
   if (!value.trim()) throw new ApiError('请先填写服务地址。');
@@ -142,13 +143,17 @@ export function createLifeApi(options: ApiOptions) {
   }
 
   async function send(path: string, init: RequestInit, bearerToken: string): Promise<JsonBody> {
-    const mutation = path.startsWith('/items/') && !!init.method && init.method !== 'GET';
+    const recognition = path === screenshotPath;
+    const mutation = !recognition && path.startsWith('/items/') && !!init.method && init.method !== 'GET';
     const headers = new Headers(init.headers);
     headers.set('Accept', 'application/json');
     if (init.body) headers.set('Content-Type', 'application/json');
     if (bearerToken) headers.set('Authorization', `Bearer ${bearerToken}`);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15000);
+    const abort = () => controller.abort();
+    if (init.signal?.aborted) abort();
+    else init.signal?.addEventListener('abort', abort);
+    const timer = setTimeout(abort, options.timeoutMs ?? (recognition ? 45000 : 15000));
     try {
       const response = await fetch(`${serverUrl}/life${path}`, { ...init, headers, signal: controller.signal });
       if (!response.ok) {
@@ -193,7 +198,10 @@ export function createLifeApi(options: ApiOptions) {
       if (error instanceof ApiError) throw error;
       const message = controller.signal.aborted ? '请求超时。' : '无法连接服务，请检查网络和服务地址。';
       throw new ApiError(`${message}${mutation ? uncertainMessage : ''}`, 0, mutation);
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+      init.signal?.removeEventListener('abort', abort);
+    }
   }
 
   async function write(path: string, method: string, data: unknown) {
@@ -205,6 +213,7 @@ export function createLifeApi(options: ApiOptions) {
   }
 
   return {
+    usesHttps: serverUrl.startsWith('https:'),
     async getLoginCaptcha(username: string): Promise<LoginCaptcha> {
       const result = await request('/auth/captcha', { method: 'POST', body: JSON.stringify({ username }) }, '');
       if (Number(result.status) !== 200) throw new ApiError('无法读取图形验证码，请重试。');
@@ -311,6 +320,29 @@ export function createLifeApi(options: ApiOptions) {
       };
     },
     async getItem(id: number) { return mapItem((await request(`/items/query/${id}`)).data); },
+    async recognizeScreenshot(imageUrl: string, signal?: AbortSignal): Promise<ItemDraft> {
+      const result = await request(screenshotPath, {
+        method: 'POST', body: JSON.stringify({ imageUrl }), cache: 'no-store', signal,
+      });
+      const row = object(result.data);
+      const day = typeof row.itemDate === 'string' ? row.itemDate : '';
+      const time = row.itemTime ?? '';
+      const date = new Date(day + 'T00:00:00Z');
+      if (result.status !== 200 || row.type !== 0 || typeof row.item !== 'string' || !row.item.trim() ||
+          typeof row.money !== 'number' || row.money <= 0 || !/^\d{1,9}(?:\.\d{1,2})?$/.test(String(row.money)) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day ||
+          typeof time !== 'string' || (time !== '' && !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(time)) ||
+          typeof row.itemType !== 'string' || typeof row.payType !== 'string') {
+        throw new ApiError('未能识别完整的交易信息，请换一张清晰的截图。');
+      }
+      // A preview can only create a new entry. Never attach the upload or accept an existing ID.
+      return {
+        item: row.item.trim(), money: row.money, itemDate: time ? day + ' ' + time : day,
+        itemType: row.itemType, payType: row.payType, type: 0,
+        address: typeof row.address === 'string' ? row.address : '深圳',
+        remark: typeof row.remark === 'string' ? row.remark : '', imageUrl: '',
+      };
+    },
     async saveItem(draft: ItemDraft) {
       const data = {
         ...(draft.id !== undefined ? { id: draft.id } : {}), item: draft.item.trim(), itemType: draft.itemType,

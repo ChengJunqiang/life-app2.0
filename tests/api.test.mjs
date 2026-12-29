@@ -351,6 +351,69 @@ describe('life-api contract', { concurrency: false }, () => {
     });
   });
 
+  test('a screenshot only returns a draft, then an explicit save creates the edited entry without attaching the image', async () => {
+    const imageUrl = 'data:image/png;base64,c2NyZWVu';
+    const preview = { ...draft, item: '早餐', address: '深圳' };
+    const response = { ...preview, itemTime: '12:41:48', id: 42, imageUrl, createId: 999 };
+    const expected = { ...preview, itemDate: '2026-11-17 12:41:48' };
+    await withFetch((_, index) => json(index === 1 ? { status: 200, data: response } : { status: 200 }), async calls => {
+      const api = createLifeApi({ serverUrl, token: 'session' });
+      const entry = await api.recognizeScreenshot(imageUrl);
+      assert.deepEqual(entry, expected);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url.href, serverUrl + '/life/items/recognize-screenshot');
+      assert.equal(calls[0].init.method, 'POST');
+      assert.equal(calls[0].headers.get('Authorization'), 'Bearer session');
+      assert.equal(calls[0].init.cache, 'no-store');
+      assert.deepEqual(JSON.parse(calls[0].init.body), { imageUrl });
+      entry.item = '早餐和咖啡';
+      entry.money = 10.5;
+      await api.saveItem(entry);
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1].url.pathname, '/life/items/create');
+      assert.deepEqual(JSON.parse(calls[1].init.body), { ...expected, item: '早餐和咖啡', money: 10.5 });
+    });
+  });
+
+  test('unmapped options remain editable but incomplete or invalid screenshot results never become drafts', async () => {
+    const api = createLifeApi({ serverUrl });
+    const entry = { ...draft, item: '地铁', itemType: '', payType: '' };
+    for (const itemTime of ['', undefined]) {
+      await withFetch(() => json({ status: 200, data: { ...entry, itemTime } }), async () => {
+        assert.deepEqual(await api.recognizeScreenshot('image'), entry);
+      });
+    }
+    for (const invalid of [
+      { item: '  ' }, { money: -1 }, { money: 0 }, { money: 0.001 }, { money: null },
+      { type: 1 }, { itemDate: '' }, { itemDate: '2026-02-29' }, { itemTime: '24:01:01' }, { payType: null },
+    ]) {
+      await withFetch(() => json({ status: 200, data: { ...entry, ...invalid } }), async calls => {
+        await assert.rejects(api.recognizeScreenshot('image'), /交易信息/);
+        assert.equal(calls.length, 1);
+      });
+    }
+  });
+
+  test('recognition errors and cancellation never report an uncertain ledger write', async () => {
+    const api = createLifeApi({ serverUrl });
+    await withFetch(() => json({ status: 503, message: '暂时无法识别' }, 503), async () => {
+      await assert.rejects(api.recognizeScreenshot('image'), expectError(error => {
+        assert.equal(error.uncertain, false);
+        assert.equal(error.message, '暂时无法识别');
+      }));
+    });
+    await withFetch(({ init }) => new Promise((_, reject) => {
+      init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    }), async calls => {
+      const controller = new AbortController();
+      const request = api.recognizeScreenshot('image', controller.signal);
+      controller.abort();
+      await assert.rejects(request, expectError(error => assert.equal(error.uncertain, false)));
+      assert.equal(calls[0].init.signal.aborted, true);
+      assert.equal(calls.length, 1);
+    });
+  });
+
   test('create and update send only existing business fields, without offline sync or client-supplied ownership', async () => {
     await withFetch(() => json({ status: 200, message: '保存成功' }), async (calls) => {
       const api = createLifeApi({ serverUrl, token: 'session' });

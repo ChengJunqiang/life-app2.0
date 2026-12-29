@@ -2,7 +2,15 @@
   <section class="items-page" aria-labelledby="items-title">
     <div class="page-heading ledger-heading">
       <div><p class="eyebrow">YOUR EVERYDAY LEDGER</p><h1 id="items-title">账目明细</h1><p class="heading-copy">把每一笔生活，记得清清楚楚。</p></div>
-      <button class="button button-primary add-button" type="button" :disabled="!dictionariesReady" @click="openEditor(null)"><span aria-hidden="true">＋</span> 记一笔</button>
+      <div class="entry-actions">
+        <button class="button button-primary add-button" type="button" :disabled="!dictionariesReady" @click="openEditor(null)"><span aria-hidden="true">＋</span> 记一笔</button>
+        <button class="button button-secondary add-button" type="button" :disabled="!dictionariesReady" @click="openEditor(null, 'screenshot')">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.6"/><path d="m4 18 4-4 3 3 5-6 5 5"/>
+          </svg>
+          截图记账
+        </button>
+      </div>
     </div>
 
     <form class="panel filters" @submit.prevent="applyFilters">
@@ -44,8 +52,11 @@
       <nav v-if="totalPages > 1" class="pagination" aria-label="账目分页"><button class="button button-secondary" type="button" :disabled="filters.page <= 1" @click="changePage(-1)">上一页</button><span>第 {{ filters.page }} / {{ totalPages }} 页</span><button class="button button-secondary" type="button" :disabled="filters.page >= totalPages" @click="changePage(1)">下一页</button></nav>
     </template>
 
-    <dialog ref="editorDialog" class="ledger-dialog" aria-label="记账表单" @cancel.prevent="cancelEditor">
-      <ItemEditor v-if="editorOpen" :key="editorKey" ref="editorComponent" :api="api" :item="editingItem" :item-types="itemTypes" :pay-types="payTypes" :hide-income="hideIncome" @cancel="cancelEditor" @saved="itemSaved" />
+    <dialog ref="editorDialog" class="ledger-dialog" :aria-label="editorMode === 'screenshot' ? '截图记账' : '记账表单'" @cancel.prevent="cancelEditor">
+      <ScreenshotImport v-if="editorMode === 'screenshot'" :api="api" :active="active" @cancel="cancelEditor"
+        @recognized="(draft, preview) => openEditor(draft, 'form', preview)" />
+      <ItemEditor v-else-if="editorMode === 'form'" :key="editorKey" ref="editorComponent" :api="api" :item="editingItem"
+        :screenshot-preview="screenshotPreview" :item-types="itemTypes" :pay-types="payTypes" :hide-income="hideIncome" @cancel="cancelEditor" @saved="itemSaved" />
     </dialog>
 
     <dialog ref="detailsDialog" class="ledger-dialog detail-dialog" aria-labelledby="detail-title" @cancel.prevent="closeDetails">
@@ -66,12 +77,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import ItemEditor from '../components/ItemEditor.vue';
+import ScreenshotImport from '../components/ScreenshotImport.vue';
 import { ApiError, type LifeApi } from '../services/api';
-import type { DictionaryOption, ItemFilters, ItemKind, ItemList, LifeItem } from '../types';
+import type { DictionaryOption, ItemDraft, ItemFilters, ItemKind, ItemList, LifeItem } from '../types';
 import { monthRange, today } from '../utils/time';
 import { isVisibleItemType, itemFilterType } from '../utils/incomeVisibility';
 
-const props = withDefaults(defineProps<{ api: LifeApi; revision: number; hideIncome?: boolean }>(), { hideIncome: true });
+const props = withDefaults(defineProps<{ api: LifeApi; revision: number; active: boolean; hideIncome?: boolean }>(), { hideIncome: true });
 const emit = defineEmits<{ saved: [] }>();
 const draftFilters = reactive<{ month: string; item: string; type: ItemKind | ''; itemType: string }>({ month: today().slice(0, 7), item: '', type: itemFilterType('', props.hideIncome), itemType: '' });
 const initialRange = monthRange(draftFilters.month);
@@ -89,9 +101,11 @@ const loadingDictionaries = ref(false);
 const editorDialog = ref<HTMLDialogElement | null>(null);
 const detailsDialog = ref<HTMLDialogElement | null>(null);
 const editorComponent = ref<InstanceType<typeof ItemEditor> | null>(null);
-const editorOpen = ref(false);
+type EditorMode = 'screenshot' | 'form';
+const editorMode = ref<EditorMode | null>(null);
 const editorKey = ref(0);
-const editingItem = ref<LifeItem | null>(null);
+const editingItem = ref<ItemDraft | null>(null);
+const screenshotPreview = ref('');
 const selectedItem = ref<LifeItem | null>(null);
 const loadingDetails = ref(false);
 const detailError = ref('');
@@ -168,21 +182,28 @@ function applyFilters() {
 function changePage(offset: number) { filters.page += offset; void loadItems(); }
 function refreshCurrent() { successMessage.value = ''; void loadItems(); }
 
-async function openEditor(item: LifeItem | null) {
+async function openEditor(item: ItemDraft | null, mode: EditorMode = 'form', preview = '') {
   if (!dictionariesReady.value || (item && !isVisibleItemType(item.type, props.hideIncome))) return;
   editingItem.value = item;
+  screenshotPreview.value = preview;
   editorKey.value += 1;
-  editorOpen.value = true;
+  editorMode.value = mode;
   await nextTick();
   if (alive && !editorDialog.value?.open) editorDialog.value?.showModal();
+}
+
+function closeEditor() {
+  editorDialog.value?.close();
+  editorMode.value = null;
+  editingItem.value = null;
+  screenshotPreview.value = '';
 }
 
 function cancelEditor() {
   if (editorComponent.value?.saving) return;
   const needsVerification = editorComponent.value?.uncertain;
   const submitted = editorComponent.value?.submittedItem;
-  editorDialog.value?.close();
-  editorOpen.value = false;
+  closeEditor();
   if (needsVerification) {
     if (submitted && !isVisibleItemType(submitted.type, props.hideIncome)) {
       successMessage.value = '保存结果尚未确认，请先在设置中关闭隐藏收入后核对账目，避免重复记账。';
@@ -205,8 +226,7 @@ function cancelEditor() {
 }
 
 async function itemSaved() {
-  editorDialog.value?.close();
-  editorOpen.value = false;
+  closeEditor();
   successMessage.value = '账目已保存到服务器。';
   filters.page = 1;
   emit('saved');
@@ -307,9 +327,8 @@ watch(() => props.revision, () => { void loadItems(); });
 watch(() => props.api, () => {
   dictionaryRequest += 1;
   detailRequest += 1;
-  editorDialog.value?.close();
+  closeEditor();
   detailsDialog.value?.close();
-  editorOpen.value = false;
   deleting.value = false;
   confirmDelete.value = false;
   deletionUncertain.value = false;
@@ -330,8 +349,10 @@ onBeforeUnmount(() => { alive = false; listRequest += 1; dictionaryRequest += 1;
 .eyebrow { font-size: 10px; letter-spacing: .13em; color: var(--label-text, #77846e); margin: 0 0 9px; font-weight: 700; }
 .ledger-heading h1 { margin: 0; font-size: 30px; letter-spacing: -.04em; }
 .heading-copy { margin: 9px 0 0; color: var(--label-text, #7c8479); font-size: 13px; line-height: 1.6; }
-.add-button { flex-shrink: 0; white-space: nowrap; min-height: 46px; padding: 0 17px; }
+.entry-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.add-button { white-space: nowrap; min-height: 46px; padding: 0 17px; }
 .add-button > span { font-size: 21px; margin-right: 2px; }
+@media (max-width: 535px) { .entry-actions { flex-direction: column; } }
 .filters { padding: 18px; margin-bottom: 16px; }
 .income-hidden-note { margin: 0 0 16px; color: var(--label-text, #7c8479); font-size: 12px; line-height: 1.6; }
 .filter-top, .filter-bottom { display: grid; gap: 12px; align-items: end; }
@@ -394,6 +415,7 @@ onBeforeUnmount(() => { alive = false; listRequest += 1; dictionaryRequest += 1;
 .detail-fields dt { color: #8b9580; }
 .detail-fields dd { margin: 0; text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-@media (max-width: 380px) { .ledger-heading { align-items: flex-start; } .ledger-heading h1 { font-size: 25px; } .heading-copy { max-width: 170px; } .add-button { padding-inline: 12px; } .filters { padding: 14px; } .filter-bottom { gap: 8px; } .filter-submit { padding-inline: 12px; } .item-card { gap: 8px; padding-inline: 11px; } .item-kind-icon { width: 32px; height: 36px; flex-basis: 32px; } .item-amount > strong { font-size: 14px; } .item-chevron { display: none; } .detail-dialog { padding: 20px 16px; } }
+@media (max-width: 380px) { .ledger-heading { align-items: flex-start; } .ledger-heading h1 { font-size: 25px; } .add-button { padding-inline: 12px; } .filters { padding: 14px; } .filter-bottom { gap: 8px; } .filter-submit { padding-inline: 12px; } .item-card { gap: 8px; padding-inline: 11px; } .item-kind-icon { width: 32px; height: 36px; flex-basis: 32px; } .item-amount > strong { font-size: 14px; } .item-chevron { display: none; } .detail-dialog { padding: 20px 16px; } }
+@media (max-width: 360px) { .heading-copy { font-size: 12px; } }
 @media (prefers-reduced-motion: reduce) { .ledger-dialog::backdrop { backdrop-filter: none; } }
 </style>
