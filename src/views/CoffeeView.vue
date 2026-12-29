@@ -68,6 +68,7 @@
           <h3>这段时间还没有咖啡记录</h3>
           <button v-if="latest" type="button" class="button button-secondary" @click="selectDate(latest.start)">查看 {{ latest.label }}</button>
           <p v-else>在 EatWhat 记下第一杯咖啡后，回来刷新即可查看。</p>
+          <CoffeeCalendar v-if="period === 'month'" :start="report.start" :bars="report.bars" />
         </div>
         <p class="scope">仅统计关联账号本人记录的咖啡。未评分的手记不计入均分。</p>
       </template>
@@ -77,6 +78,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import CoffeeCalendar from '../components/coffee/CoffeeCalendar.vue';
 import CoffeeReport from '../components/coffee/CoffeeReport.vue';
 import type { LifeApi } from '../services/api';
 import type { CoffeePeriod, CoffeeStats } from '../types';
